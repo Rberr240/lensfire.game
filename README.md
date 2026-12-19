@@ -246,6 +246,7 @@ Choisis **Zombies · coopération** dans le salon (l'hôte peut lancer seul), ou
 - **Missions.** Tue 10 zombies → Ramasse 3 objets → 5 tirs à la tête mortels → Tue 25 zombies, avec bonus d'XP.
 - **Base.** « Poser ma base ici » (salon ou bouton Base en jeu) enregistre ta position GPS dans le téléphone. En mode zombies, à moins de 12 m de ta base : +3 PV/s et munitions toutes les 30 s. Elle apparaît dans la caméra (maison + faisceau) et sur la minimap.
 - **Sons et vibrations.** Grognements spatialisés (volume selon la distance, gauche/droite selon la direction), attaques, morts, ramassage, XP, niveau, mission, vague. Tous les sons sont synthétisés à la volée (Web Audio), sans fichier tiers : aucun droit d'auteur.
+- **Chat écrit et vocal (tous les modes).** Discussion dans le salon, et en jeu via le bouton bulle (messages libres ou rapides : « À l'aide ! », « Zombies ici ! »…). « Activer ma voix » (salon) ou le bouton micro (en jeu) partage ton micro avec tout le salon par WebRTC (PeerJS, appels directs entre téléphones) ; un second appui coupe ton micro. On entend les autres sans activer son micro. Utilisez des écouteurs pour éviter l'écho. Pas de vocal en solo.
 - **Démo sans caméra :** `?demo=zombies` lance une vraie partie locale sur un décor peint (utile sur ordinateur).
 
 Réglages dans `js/config.js` : `MODES.zombie`, `ZOMBIE`, `ITEMS`, `MISSIONS`, `BASE`.

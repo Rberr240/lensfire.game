@@ -63,6 +63,7 @@ export class HostGame {
     this.seen = {};
     this.nextSupply = 0;
     this.zid = 0;
+    this.lastChat = {};
     this.zsteps = 0;
     this.timer = setInterval(() => this.tick(), 1000);
     this.ztimer = setInterval(() => this.zTick(), ZOMBIE.tickMs);
@@ -146,6 +147,16 @@ export class HostGame {
           this.push();
         }
         break;
+      case 'chat': {
+        // Chat écrit : relayé à tout le salon (1 message par seconde au plus).
+        // Texte brut (l'affichage échappe le HTML) : on retire seulement les caractères de contrôle.
+        const text = String(m.text ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 140);
+        const now = Date.now();
+        if (!text || now - (this.lastChat[id] || 0) < 1000) break;
+        this.lastChat[id] = now;
+        this.ev({ e: 'chat', id, name: p.name, text, quick: !!m.quick });
+        break;
+      }
       case 'hit': this.onHit(id, m); break;
       case 'zhit': this.onZombieHit(id, m); break;
       case 'pick': this.onPick(id, m.item, true); break;

@@ -35,6 +35,9 @@
       <g id="i-home" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></g>
       <g id="i-hand" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10.5v-6a1.5 1.5 0 0 1 3 0V11M14 6.5a1.5 1.5 0 0 1 3 0V13M17 9.5a1.5 1.5 0 0 1 3 0v4.5a7 7 0 0 1-7 7h-1a6 6 0 0 1-4.6-2.2L4 14.5a1.6 1.6 0 0 1 2.4-2L8 14"/></g>
       <g id="i-skull" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3a7.5 7.5 0 0 0-4.5 13.5V20h9v-3.5A7.5 7.5 0 0 0 12 3z"/><circle cx="9.2" cy="11" r="1.6" fill="currentColor"/><circle cx="14.8" cy="11" r="1.6" fill="currentColor"/><path d="M10.5 20v-2.5M13.5 20v-2.5"/></g>
+      <g id="i-chat" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5.5h16v10H10l-4.5 3.5v-3.5H4z"/></g>
+      <g id="i-mic" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></g>
+      <g id="i-mic-off" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M4 4l16 16"/></g>
       <g id="i-compass" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></g>
     </defs>
   </svg>
@@ -60,6 +63,13 @@
     <div id="hud">
       <button id="btn-quit" class="hud-btn" aria-label="Quitter"><svg viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
       <canvas id="minimap" aria-label="Radar"></canvas>
+      <button id="btn-chat" class="hud-btn small" aria-label="Chat"><svg viewBox="0 0 24 24"><use href="#i-chat"/></svg></button>
+      <button id="btn-mic" class="hud-btn small hidden" aria-label="Micro"><svg viewBox="0 0 24 24"><use id="mic-icon" href="#i-mic-off"/></svg></button>
+      <div id="chat-feed"></div>
+      <div id="chat-box" class="hidden">
+        <form id="game-chat-form" class="chat-form"><input id="game-chat-in" maxlength="140" placeholder="Message aux joueurs…" autocomplete="off" enterkeyhint="send"><button class="btn primary" type="submit">Envoyer</button><button id="btn-chat-close" class="btn" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><use href="#i-close"/></svg></button></form>
+        <div id="quick-chat" class="quick-chat"></div>
+      </div>
 
       <div id="hud-top">
         <div class="stat"><b id="alive-count">0</b><span id="alive-label">en vie</span></div>
@@ -162,6 +172,7 @@
           <li><b>Mode zombies.</b> En coopération (ou seul avec « Zombies solo »), des zombies virtuels apparaissent autour de vous dans la caméra et marchent vers le joueur le plus proche. Le bouton FEU tire, la tête compte double. Chaque zombie tué donne de l'XP, gardée dans le téléphone (niveaux). Des vagues de plus en plus grosses arrivent ; survivez jusqu'à la fin du temps.</li>
           <li><b>Objets et missions.</b> Munitions, trousses de soin, boucliers et cristaux d'XP tombent des zombies ou apparaissent au sol : marche dessus, ou vise-les à moins de 12 m et touche « Ramasser ». Une mission (par exemple « Tue 10 zombies ») s'affiche en haut et rapporte un bonus d'XP.</li>
           <li><b>Ta base.</b> Dans le salon ou en jeu, pose ta base à l'endroit où tu es : le téléphone la garde en mémoire d'une partie à l'autre. En mode zombies, rester à moins de 12 m de ta base soigne et recharge les munitions.</li>
+          <li><b>Chat et voix.</b> Dans le salon et en jeu (bouton bulle), écris aux autres joueurs ou envoie un message rapide. « Activer ma voix » (salon) ou le bouton micro (en jeu) partage ton micro avec tout le salon ; un second appui coupe ton micro. On entend les autres même sans activer son propre micro. Utilisez des écouteurs pour éviter l'écho.</li>
           <li><b>Radar.</b> Le bouton Radar montre les ennemis pendant 8 s sur la minimap et au-dessus de leur position dans la caméra. Une charge au départ, une de plus par élimination et à chaque ravitaillement. Les joueurs repérés sont prévenus.</li>
           <li><b>GPS et boussole.</b> Dehors, le jeu sait où est chaque joueur et dans quelle direction tu vises. Il s'en sert pour départager deux tenues proches, et pour la zone qui rétrécit.</li>
         </ol>
@@ -187,6 +198,15 @@
         <h3>Joueurs <span id="player-count"></span></h3>
         <ul id="player-list" class="list"></ul>
         <button id="btn-team" class="btn hidden">Changer d'équipe</button>
+
+        <h3>Discussion</h3>
+        <div id="lobby-chat" class="chat-log"><p class="muted">Les messages du salon s'affichent ici.</p></div>
+        <form id="lobby-chat-form" class="chat-form"><input id="lobby-chat-in" maxlength="140" placeholder="Écris aux joueurs…" autocomplete="off" enterkeyhint="send"><button class="btn" type="submit">Envoyer</button></form>
+        <div class="voice-row">
+          <button id="btn-voice" class="btn"><svg viewBox="0 0 24 24"><use href="#i-mic"/></svg><span id="btn-voice-text">Activer ma voix</span></button>
+          <button id="btn-voice-mute" class="btn hidden"><svg viewBox="0 0 24 24"><use id="voice-mute-icon" href="#i-mic-off"/></svg><span id="btn-voice-mute-text">Couper mon micro</span></button>
+        </div>
+        <p id="voice-status" class="note"></p>
         <button id="btn-leave" class="link danger">Quitter le salon</button>
       </div>
 

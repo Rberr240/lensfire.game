@@ -8,6 +8,7 @@ import { hostSession, joinSession, normCode, localSession } from './net.js';
 import { distanceM, bearingDeg, zoneRadius, isTeamMode, isCoop, toLocal } from './host.js';
 import { initCompass, getHeading, getPitch } from './compass.js';
 import { createZombieView } from './zombies3d.js';
+import { attachVoice, detachVoice, startMic, setMuted, syncVoice, resumeAudio, status as voiceStatus } from './voice.js';
 import { createWeaponView } from './weapon3d.js';
 import { drawMinimap, drawRadarMarkers } from './radar.js';
 
@@ -117,6 +118,112 @@ async function ensureCamera() {
   await video.play().catch(() => {});
 }
 
+// Ferme la partie réseau en cours (et le vocal).
+function closeSession() {
+  detachVoice();
+  session?.close(); session = null;
+}
+
+// ---------- Chat écrit ----------
+const QUICK = {
+  coop: ['À l\'aide !', 'Zombies ici !', 'Je vais à ma base', 'Objet ici', 'J\'ai besoin de munitions', 'OK'],
+  pvp: ['À l\'aide !', 'Ennemi repéré', 'Je te couvre', 'On attaque', 'Je recule', 'OK'],
+};
+let chatOpen = false;
+
+function clearChat() {
+  $('lobby-chat').innerHTML = '<p class="muted">Les messages du salon s\'affichent ici.</p>';
+  $('chat-feed').innerHTML = '';
+}
+
+function sendChat(text, quick = false) {
+  const t = String(text || '').trim().slice(0, 140);
+  if (!t || !session) return false;
+  if (session.solo) { toast('Le chat sert à parler aux autres joueurs : partie solo.', 1600); return false; }
+  session.send({ t: 'chat', text: t, quick });
+  return true;
+}
+
+function onChat(ev) {
+  const P = state?.players || {}, p = P[ev.id];
+  const col = p ? (teamMode() ? teamCss(p.team) : css(p.color)) : '#fff';
+  const html = `<i class="chat-dot" style="background:${col}"></i><b>${esc(ev.name)}</b>${esc(ev.text)}`;
+  const log = $('lobby-chat');
+  log.querySelector('.muted')?.remove();
+  const line = document.createElement('p'); line.innerHTML = html; log.appendChild(line);
+  while (log.children.length > 60) log.firstChild.remove();
+  log.scrollTop = log.scrollHeight;
+  if (local.inGame) {
+    const d = document.createElement('div'); d.innerHTML = html; if (ev.quick) d.classList.add('quick');
+    const feedEl = $('chat-feed'); feedEl.appendChild(d);
+    while (feedEl.children.length > 4) feedEl.firstChild.remove();
+    setTimeout(() => d.remove(), 8000);
+    if (!chatOpen && ev.id !== myId()) $('btn-chat').classList.add('unread');
+  }
+  if (ev.id !== myId()) { play(ev.quick ? 'beep' : 'xp'); buzz(25); }
+}
+
+function openChat(open) {
+  chatOpen = open;
+  $('chat-box').classList.toggle('hidden', !open);
+  $('btn-chat').classList.remove('unread');
+  if (open) {
+    const list = coopMode() ? QUICK.coop : QUICK.pvp;
+    $('quick-chat').innerHTML = list.map((q) => `<button type="button">${esc(q)}</button>`).join('');
+    $('quick-chat').querySelectorAll('button').forEach((b, i) => { b.onclick = () => { if (sendChat(list[i], true)) openChat(false); }; });
+  } else $('game-chat-in').blur();
+}
+
+$('lobby-chat-form').onsubmit = (e) => {
+  e.preventDefault();
+  if (sendChat($('lobby-chat-in').value)) $('lobby-chat-in').value = '';
+};
+$('game-chat-form').onsubmit = (e) => {
+  e.preventDefault();
+  if (sendChat($('game-chat-in').value)) { $('game-chat-in').value = ''; openChat(false); }
+};
+$('btn-chat').onclick = () => openChat(!chatOpen);
+$('btn-chat-close').onclick = () => openChat(false);
+
+// ---------- Chat vocal ----------
+function renderVoice(v = voiceStatus()) {
+  const net = v.available;
+  $('btn-voice').disabled = !net;
+  $('btn-voice').classList.toggle('on', v.on);
+  $('btn-voice-text').textContent = v.on ? 'Voix active' : 'Activer ma voix';
+  $('btn-voice-mute').classList.toggle('hidden', !v.on);
+  $('btn-voice-mute-text').textContent = v.muted ? 'Rallumer mon micro' : 'Couper mon micro';
+  $('voice-mute-icon').setAttribute('href', v.muted ? '#i-mic' : '#i-mic-off');
+  let st = !net ? 'Voix indisponible en solo.' : v.on ? (v.muted ? 'Micro coupé.' : 'Les autres t\'entendent.') : 'Micro éteint. Tu entends ceux qui ont activé leur voix.';
+  if (net && v.listening) st += ` ${v.listening} joueur${v.listening > 1 ? 's' : ''} en vocal.`;
+  if (v.blocked) st += ' Touche l\'écran pour entendre les voix.';
+  $('voice-status').textContent = st;
+  const mic = $('btn-mic');
+  mic.classList.toggle('hidden', !net);
+  mic.classList.toggle('on', v.on && !v.muted);
+  mic.classList.toggle('muted', v.on && v.muted);
+  $('mic-icon').setAttribute('href', v.on && !v.muted ? '#i-mic' : '#i-mic-off');
+}
+
+async function enableVoice() {
+  try {
+    await startMic();
+    syncVoice(state?.players);
+    toast('Voix active · utilisez des écouteurs pour éviter l\'écho', 2200);
+  } catch (err) { toast(err.message, 2600); }
+}
+
+$('btn-voice').onclick = () => { if (!voiceStatus().on) enableVoice(); };
+$('btn-voice-mute').onclick = () => setMuted(!voiceStatus().muted);
+$('btn-mic').onclick = () => {
+  const v = voiceStatus();
+  if (!v.on) enableVoice();
+  else { setMuted(!v.muted); toast(v.muted ? 'Micro rallumé' : 'Micro coupé', 1000); }
+};
+// iPhone : la lecture des voix peut attendre un geste de l'utilisateur.
+document.addEventListener('pointerdown', () => resumeAudio(), true);
+renderVoice();
+
 // ---------- Accueil ----------
 $('in-name').value = me.name;
 const roomParam = normCode(params.get('room'));
@@ -141,7 +248,10 @@ function bindSession(s) {
   session = s; training = false;
   s.onState = onState;
   s.onEvent = onEvent;
+  attachVoice(s, renderVoice);
+  clearChat();
   s.onClose = (reason) => {
+    detachVoice();
     leaveGame(); session = null; state = null;
     show('home'); $('home-error').textContent = reason || 'Déconnecté.';
   };
@@ -396,7 +506,7 @@ $('btn-start').onclick = async () => {
   if (problem || !g.start(center)) { $('lobby-error').textContent = problem || 'Impossible de lancer la partie.'; renderLobby(); }
 };
 
-$('btn-leave').onclick = () => { session?.close(); session = null; state = null; show('home'); };
+$('btn-leave').onclick = () => { closeSession(); state = null; show('home'); };
 
 // ---------- Scan d'une tenue ----------
 // On vise un joueur : la détection du corps relève la couleur du haut et du bas.
@@ -438,6 +548,7 @@ function onState(s) {
   const prev = local.phase;
   state = s;
   local.clockOffset = s.now - Date.now();
+  syncVoice(s.players);
   local.phase = s.phase;
   if (s.phase === 'lobby') {
     if (prev !== 'lobby') { leaveGame(); show('lobby'); }
@@ -452,6 +563,7 @@ function onState(s) {
 }
 
 function onEvent(ev) {
+  if (ev.e === 'chat') { onChat(ev); return; }
   const id = myId(), P = state?.players || {};
   const nm = (pid) => esc(P[pid]?.name ?? '?');
   if (ev.e === 'hurt') {
@@ -639,6 +751,7 @@ async function startGame() {
   for (const s of SCREENS) $('screen-' + s).classList.add('hidden');
   const coop = coopMode();
   document.body.classList.toggle('coop', coop);
+  $('btn-chat').classList.toggle('hidden', !session || !!session.solo);
   $('xp-row').classList.toggle('hidden', !coop);
   local.meLocal = null; local.aimItem = null; local.zscreen = [];
   if (coop) {
@@ -675,6 +788,7 @@ function leaveGame() {
   document.body.classList.remove('in-game', 'dead', 'low-hp', 'aiming', 'scoped', 'coop');
   $('stage').classList.add('hidden');
   $('btn-fire').classList.remove('down');
+  openChat(false);
   $('view').style.transform = '';
   if (geoWatch !== null) { navigator.geolocation.clearWatch(geoWatch); geoWatch = null; }
   myPos = null;
@@ -684,7 +798,7 @@ function leaveGame() {
 $('btn-quit').onclick = () => {
   if (Date.now() - quitArmed > 2500) { quitArmed = Date.now(); toast('Appuie encore une fois pour quitter la partie.'); return; }
   leaveGame();
-  if (training) { training = false; state = null; } else { session?.close(); session = null; state = null; }
+  if (training) { training = false; state = null; } else { closeSession(); state = null; }
   local.phase = null;
   show('home');
 };
@@ -827,7 +941,7 @@ function fireAtZombies(fx, fy, k, w) {
 // Tir : toucher l'écran n'importe où (hors boutons). Rester appuyé = tir auto.
 const stage = $('stage');
 stage.addEventListener('pointerdown', (e) => {
-  if (e.target.closest('button')) return;
+  if (e.target.closest('button, input, form, #chat-box')) return;
   e.preventDefault();
   unlockAudio();
   local.firing = true; tryFire();
@@ -1316,7 +1430,7 @@ $('btn-again').onclick = () => {
   }
   session?.game?.toLobby();
 };
-$('btn-end-quit').onclick = () => { session?.close(); session = null; state = null; local.phase = null; renderProfile(); show('home'); };
+$('btn-end-quit').onclick = () => { closeSession(); state = null; local.phase = null; renderProfile(); show('home'); };
 
 // ---------- Démarrage ----------
 if (params.has('demo')) {

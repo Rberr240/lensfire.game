@@ -32,7 +32,7 @@ export async function hostSession(name, color) {
   if (!peer) throw new Error('code');
 
   const conns = new Map();
-  const session = { id: 'host', code, isHost: true, onState: null, onEvent: null, onClose: null, closed: false };
+  const session = { id: 'host', code, isHost: true, peer, onState: null, onEvent: null, onClose: null, closed: false };
 
   const game = new HostGame((msg, toId) => {
     if (!toId || toId === 'host') {
@@ -76,7 +76,7 @@ export async function hostSession(name, color) {
 
 export async function joinSession(code, name, color) {
   const peer = await openPeer(null);
-  const session = { id: peer.id, code, isHost: false, onState: null, onEvent: null, onClose: null, closed: false };
+  const session = { id: peer.id, code, isHost: false, peer, onState: null, onEvent: null, onClose: null, closed: false };
 
   return new Promise((resolve, reject) => {
     let settled = false, lastMsg = Date.now(), ping = null, watch = null;
