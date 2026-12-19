@@ -117,3 +117,19 @@ export async function joinSession(code, name, color) {
     session.close = () => { session.closed = true; clearInterval(ping); clearInterval(watch); try { conn.close(); } catch { /* ignore */ } peer.destroy(); };
   });
 }
+
+// Partie locale sans réseau (mode zombies en solo) : même interface qu'une
+// session d'hôte, sans PeerJS.
+export function localSession(name, color) {
+  const session = { id: 'host', code: 'SOLO', isHost: true, solo: true, onState: null, onEvent: null, onClose: null, closed: false };
+  const game = new HostGame((msg, toId) => {
+    if (toId && toId !== 'host') return;
+    if (msg.t === 'state') session.onState?.(msg.s);
+    else if (msg.t === 'ev') session.onEvent?.(msg);
+  });
+  session.game = game;
+  game.join('host', name, color, true);
+  session.send = (m) => game.handle('host', m);
+  session.close = () => { session.closed = true; game.destroy(); };
+  return session;
+}

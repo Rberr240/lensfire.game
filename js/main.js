@@ -1,12 +1,13 @@
 // Lensfire : interface, boucle de jeu et HUD.
 
-import { WEAPONS, WEAPON_ORDER, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ } from './config.js';
+import { WEAPONS, WEAPON_ORDER, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, levelOf, xpForLevel } from './config.js';
 import { PALETTE, css, colorDist, matchPlayer } from './color.js';
 import { unlockAudio, play, buzz } from './audio.js';
 import { initVision, visionReady, detect, hitTest, scanOutfit, voteIdentity } from './vision.js';
-import { hostSession, joinSession, normCode } from './net.js';
-import { distanceM, bearingDeg, zoneRadius, isTeamMode } from './host.js';
-import { initCompass, getHeading } from './compass.js';
+import { hostSession, joinSession, normCode, localSession } from './net.js';
+import { distanceM, bearingDeg, zoneRadius, isTeamMode, isCoop, toLocal } from './host.js';
+import { initCompass, getHeading, getPitch } from './compass.js';
+import { createZombieView } from './zombies3d.js';
 import { createWeaponView } from './weapon3d.js';
 import { drawMinimap, drawRadarMarkers } from './radar.js';
 
@@ -30,11 +31,18 @@ const me = {
   bottom: store.get('bottom', null),
 };
 
+// Profil gardé dans le téléphone : XP cumulée (niveaux) et statistiques.
+const profile = Object.assign({ xp: 0, zk: 0, best: 0, games: 0 }, store.get('profile', {}));
+const saveProfile = () => store.set('profile', profile);
+// Base : point GPS posé par le joueur, gardé d'une partie à l'autre.
+let myBase = store.get('base', null);
+
 // Champ de vision horizontal approximatif de la caméra arrière (degrés).
 const CAMERA_HFOV = 65;
 
 const outfitHtml = (p, cls = '') => `<span class="outfit ${cls}"><i style="background:${css(p.color)}"></i><i ${p.bottom ? `style="background:${css(p.bottom)}"` : 'class="none"'}></i></span>`;
 let weaponView = null;
+let zombieView = null;
 
 let session = null;     // connexion multijoueur (null en entraînement)
 let state = null;       // dernier état reçu de l'hôte
@@ -52,6 +60,8 @@ const local = {
   aiming: false, firing: false, healStart: 0,
   bodies: [], fakeBodies: null, lastDetect: 0, lastPos: 0, lastCount: null,
   score: 0, frame: { w: 1280, h: 720 },
+  // Mode zombies
+  zscreen: [], meLocal: null, aimItem: null, lastGroan: 0, xpShown: 0,
 };
 
 const hostNow = () => Date.now() + local.clockOffset;
@@ -60,6 +70,7 @@ const myPlayer = () => state?.players?.[myId()] || null;
 
 // ---------- Équipes et objectifs ----------
 const teamMode = () => isTeamMode(state);
+const coopMode = () => isCoop(state);
 const teamCss = (t) => css(TEAMS[t ? 1 : 0].color);
 const teamName = (t) => `Équipe ${TEAMS[t ? 1 : 0].fem}`;
 const isAlly = (pid) => teamMode() && pid !== myId() && state.players[pid]?.team === myPlayer()?.team;
@@ -167,6 +178,24 @@ $('btn-training').onclick = () => {
   startGame();
 };
 
+// Zombies en solo : partie locale, sans réseau.
+$('btn-zombie-solo').onclick = async () => {
+  unlockAudio(); initCompass(); const name = readName(); if (!name) return;
+  goFullscreen(); loading('Position GPS…');
+  const s = localSession(name, me.color);
+  bindSession(s);
+  s.game.setSettings({ mode: 'zombie', hide: 5, duration: 600, hp: 100 });
+  const center = await getPosition(6000);
+  if (!s.game.start(center)) { show('home'); $('home-error').textContent = 'Impossible de lancer la partie.'; return; }
+  if (!center) toast('GPS indisponible : les zombies viendront vers toi, sans déplacement réel.', 4000);
+};
+
+function renderProfile() {
+  const L = levelOf(profile.xp), next = xpForLevel(L + 1);
+  $('home-profile').innerHTML = `<b>Niveau ${L}</b> · ${profile.xp} XP (prochain niveau à ${next}) · ${profile.zk} zombies tués${profile.best ? ` · record : vague ${profile.best}` : ''}<br>${myBase ? 'Base posée' : 'Pas encore de base'}`;
+}
+renderProfile();
+
 $('btn-howto').onclick = () => show('howto');
 document.querySelector('#screen-howto .back').onclick = () => show('home');
 $('in-code').addEventListener('input', (e) => { e.target.value = normCode(e.target.value); });
@@ -234,17 +263,21 @@ function renderLobby() {
     [...list.children].sort((a, b) => a.dataset.team - b.dataset.team).forEach((li) => list.appendChild(li));
   }
   renderObjectiveLobby();
+  renderBaseBox();
   const st = state.settings;
+  const need = coopMode() ? 1 : 2;
   if (session.isHost) {
-    $('btn-start').disabled = ids.length < 2;
-    $('btn-start').textContent = ids.length < 2 ? 'En attente d\'autres joueurs…' : `Lancer la partie · ${ids.length} joueurs`;
+    $('btn-start').disabled = ids.length < need;
+    $('btn-start').textContent = ids.length < need ? 'En attente d\'autres joueurs…' : `Lancer la partie · ${ids.length} joueur${ids.length > 1 ? 's' : ''}`;
   } else {
-    $('lobby-wait').textContent = teamMode()
+    $('lobby-wait').textContent = coopMode()
+      ? `En attente de l'hôte… Zombies en coopération, ${Math.round(st.duration / 60)} min, ${st.hp} PV.`
+      : teamMode()
       ? `En attente de l'hôte… ${MODES[st.mode].name}, ${Math.round(st.duration / 60)} min, ${st.hp} PV.`
       : `En attente de l'hôte… Partie de ${Math.round(st.duration / 60)} min, ${st.hp} PV, zone ${st.zone ? st.zone + ' m' : 'désactivée'}.`;
   }
   if (session.isHost && $('set-mode').value !== st.mode) $('set-mode').value = st.mode;
-  $('field-zone').classList.toggle('hidden', teamMode());
+  $('field-zone').classList.toggle('hidden', teamMode() || coopMode());
   // Si l'hôte a enregistré ma tenue (scannée par un autre joueur), je la garde.
   const mine = state.players[myId()];
   if (mine && (mine.color.join() !== me.color.join() || String(mine.bottom) !== String(me.bottom))) {
@@ -274,6 +307,36 @@ function renderObjectiveLobby() {
   }
   if (mode === 'ctf' && (!pts.flags[0] || !pts.flags[1])) $('obj-status').innerHTML += `<br>Sans point posé, les bases sont à ${OBJ.flagSpacing} m au nord et au sud de l'hôte.`;
 }
+
+// ---------- Base ----------
+function renderBaseBox() {
+  const b = myBase;
+  let txt = 'Pas encore de base. Va à l\'endroit choisi et pose-la : le téléphone s\'en souvient.';
+  if (b) {
+    const when = new Date(b.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+    txt = `Base posée le ${when}${myPos ? ` · à ${Math.round(distanceM(myPos, b))} m d'ici` : ''}. En mode zombies, elle soigne et recharge les munitions.`;
+  }
+  $('base-status').textContent = txt;
+  $('btn-set-base-text').textContent = b ? 'Déplacer ma base ici' : 'Poser ma base ici';
+}
+
+async function placeBase() {
+  const pos = myPos || await getPosition();
+  if (!pos) { toast('GPS indisponible : impossible de poser la base. Réessaie dehors.', 2500); return false; }
+  myBase = { lat: pos.lat, lon: pos.lon, at: Date.now() };
+  store.set('base', myBase);
+  session?.send({ t: 'base', lat: myBase.lat, lon: myBase.lon });
+  play('base'); buzz([30, 40, 30]);
+  toast('Base posée ici · gardée dans ce téléphone', 2200);
+  renderProfile();
+  return true;
+}
+
+$('btn-set-base').onclick = async () => {
+  const b = $('btn-set-base'); b.disabled = true; $('btn-set-base-text').textContent = 'Position GPS…';
+  await placeBase();
+  b.disabled = false; renderBaseBox();
+};
 
 $('btn-team').onclick = () => {
   const p = myPlayer(); if (!p) return;
@@ -321,12 +384,13 @@ $('btn-start').onclick = async () => {
   unlockAudio();
   const g = session.game;
   g.setSettings({ mode: $('set-mode').value, duration: +$('set-duration').value, zone: +$('set-zone').value, hp: +$('set-hp').value, hide: +$('set-hide').value });
-  const team = isTeamMode(g.s);
+  const team = isTeamMode(g.s) || isCoop(g.s);
   let center = null;
   if (team || g.s.settings.zone > 0) {
     $('btn-start').disabled = true; $('btn-start').textContent = 'Position GPS…';
     center = await getPosition();
     if (!center && !team) $('lobby-error').textContent = 'GPS indisponible : la partie se joue sans zone.';
+    if (!center && isCoop(g.s)) toast('GPS indisponible : tous les joueurs seront considérés au même endroit.', 3500);
   }
   const problem = g.startProblem(center);
   if (problem || !g.start(center)) { $('lobby-error').textContent = problem || 'Impossible de lancer la partie.'; renderLobby(); }
@@ -393,12 +457,12 @@ function onEvent(ev) {
   if (ev.e === 'hurt') {
     if (ev.victim === id) {
       const f = $('damage-flash'); f.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on')));
-      play('hurt'); buzz(ev.cause === 'zone' || ev.cause === 'storm' ? 40 : 120);
+      play(ev.cause === 'zombie' ? 'zattack' : 'hurt'); buzz(ev.cause === 'zone' || ev.cause === 'storm' ? 40 : ev.cause === 'zombie' ? [90, 40, 120] : 120);
       if (ev.cause === 'zone') toast('Tu es hors zone ! Reviens vers le centre.', 1500);
       local.healStart = 0;
     }
   } else if (ev.e === 'kill') {
-    const cause = { zone: 'la zone', storm: 'la tempête', left: 'déconnexion' }[ev.cause];
+    const cause = { zone: 'la zone', storm: 'la tempête', left: 'déconnexion', zombie: 'un zombie' }[ev.cause];
     const line = document.createElement('div');
     line.innerHTML = ev.killer
       ? `<span class="k">${nm(ev.killer)}</span><span class="x${ev.head ? ' head' : ''}">${ev.head ? 'TÊTE' : '›'}</span><span class="v">${nm(ev.victim)}</span>`
@@ -432,6 +496,8 @@ function onEvent(ev) {
     const myTeam = myPlayer()?.team;
     if (ev.contested) { toast('Colline contestée', 1500); play('beep'); }
     else if (ev.team >= 0) { toast(ev.team === myTeam ? 'Ton équipe tient la colline' : `${teamName(ev.team)} prend la colline`, 1800); play(ev.team === myTeam ? 'supply' : 'beep'); }
+  } else if (onZombieEvent(ev, id, nm)) {
+    // géré par le mode zombies
   } else if (ev.e === 'respawn' && ev.id === id) {
     respawnLocal();
   } else if (ev.e === 'supply') {
@@ -447,6 +513,101 @@ function onEvent(ev) {
       if (!ally) { play('radar'); buzz([30, 60, 30]); toast(`${P[ev.id]?.name ?? '?'} a lancé un radar : tu es repéré !`, 2200); }
     }
   }
+}
+
+// ---------- Événements du mode zombies ----------
+function feed(html) {
+  const line = document.createElement('div'); line.innerHTML = html;
+  $('killfeed').prepend(line); setTimeout(() => line.remove(), 6000);
+}
+
+// Son « dans l'espace » : volume selon la distance, gauche/droite selon la direction.
+function spatial(name, zid) {
+  const z = state?.zombies?.find((q) => q.id === zid), m = local.meLocal;
+  if (!z || !m) { play(name); return; }
+  const dx = z.x - m.x, dy = z.y - m.y, d = Math.hypot(dx, dy);
+  const h = getHeading();
+  const rel = h === null ? 0 : ((Math.atan2(dx, dy) / (Math.PI / 180) - h + 540) % 360) - 180;
+  play(name, { vol: Math.max(0.15, 1 - d / 35), pan: Math.sin(rel * Math.PI / 180) * 0.8 });
+}
+
+function gainXp(amount) {
+  const before = levelOf(profile.xp);
+  profile.xp += amount; saveProfile();
+  const after = levelOf(profile.xp);
+  if (after > before) {
+    play('levelup'); buzz([80, 50, 80, 50, 200]);
+    toast(`Niveau ${after} atteint !`, 2600);
+    restartAnim($('xp-row'), 'up');
+  }
+  renderXp();
+}
+
+function renderXp() {
+  const L = levelOf(profile.xp), a = xpForLevel(L), b = xpForLevel(L + 1);
+  $('xp-level').textContent = `Niv. ${L}`;
+  $('xp-fill').style.width = `${Math.min(100, ((profile.xp - a) / (b - a)) * 100)}%`;
+  $('xp-text').textContent = `${profile.xp - a}/${b - a} XP`;
+}
+
+function onZombieEvent(ev, id, nm) {
+  switch (ev.e) {
+    case 'wave':
+      play('wave'); buzz([200, 100, 200]);
+      toast(`Vague ${ev.n} · ${ev.count} zombies arrivent !`, 2600);
+      return true;
+    case 'waveclear':
+      play('supply'); toast(`Vague ${ev.n} repoussée · prochaine dans ${Math.round(ZOMBIE.wavePause / 1000)} s`, 2600);
+      return true;
+    case 'zhurt':
+      if (ev.by !== id) zombieView?.flash(ev.zid);
+      return true;
+    case 'zattack':
+      spatial('zattack', ev.zid);
+      return true;
+    case 'zkill': {
+      const kind = ZOMBIE.kinds[ev.kind]?.name || 'Zombie';
+      feed(`<span class="k">${nm(ev.by)}</span><span class="x${ev.head ? ' head' : ''}">${ev.head ? 'TÊTE' : '›'}</span><span class="v">${kind}</span>`);
+      spatial('zdie', ev.zid);
+      if (ev.by === id) { flashHit('kill'); buzz([40, 30, 60]); }
+      return true;
+    }
+    case 'xp':
+      if (ev.id === id) {
+        gainXp(ev.amount);
+        if (ev.why !== 'mission') { play('xp'); floaterXp(`+${ev.amount} XP`); }
+      }
+      return true;
+    case 'pick':
+      if (ev.id === id) {
+        const def = ITEMS.kinds[ev.kind];
+        if (def?.ammo) addAmmo(def.ammo);
+        play('pickup'); buzz([20, 30, 20]);
+        toast(`${def?.name ?? 'Objet'} ramassé${def?.hp ? ` · +${def.hp} PV` : def?.shield ? ` · +${def.shield} bouclier` : def?.ammo ? ' · munitions' : ''}`, 1600);
+      }
+      return true;
+    case 'mission':
+      if (ev.id === id) {
+        play('mission'); buzz([60, 40, 60, 40, 160]);
+        toast(`Mission accomplie : ${MISSIONS[ev.i]?.text ?? ''} · +${ev.xp} XP`, 3200);
+      }
+      return true;
+    case 'atbase':
+      if (ev.id === id) { play('base'); buzz(40); toast('Tu es à ta base : soin et munitions', 1800); }
+      return true;
+    case 'baseammo':
+      if (ev.id === id) { addAmmo(BASE.ammo); play('reload'); }
+      return true;
+    default:
+      return false;
+  }
+}
+
+function floaterXp(text) {
+  const f = document.createElement('div');
+  f.className = 'floater xp'; f.textContent = text;
+  f.style.setProperty('--dx', `${Math.round(Math.random() * 40 - 20)}px`);
+  $('floaters').appendChild(f); setTimeout(() => f.remove(), 800);
 }
 
 // Retour en jeu après une élimination (modes à objectif) : chargeurs pleins.
@@ -474,33 +635,46 @@ async function startGame() {
   $('tap-hint').classList.remove('gone');
   $('dead-overlay').classList.add('hidden');
   $('dead-note').textContent = 'Tu peux regarder la suite de la partie.';
-  $('countdown').querySelector('small').textContent = teamMode() ? 'Rejoins ta base' : 'Cachez-vous';
+  $('countdown').querySelector('small').textContent = coopMode() ? 'Les zombies arrivent' : teamMode() ? 'Rejoins ta base' : 'Cachez-vous';
   for (const s of SCREENS) $('screen-' + s).classList.add('hidden');
+  const coop = coopMode();
+  document.body.classList.toggle('coop', coop);
+  $('xp-row').classList.toggle('hidden', !coop);
+  local.meLocal = null; local.aimItem = null; local.zscreen = [];
+  if (coop) {
+    zombieView ||= createZombieView($('zombie-canvas'));
+    renderXp();
+    profile.games++; saveProfile();
+    if (myBase) session?.send({ t: 'base', lat: myBase.lat, lon: myBase.lon });
+  }
   weaponView ||= createWeaponView($('weapon-canvas'));
   weaponView.setReloading(false);
   applyWeapon(); renderHud(); keepAwake();
   requestAnimationFrame(loop);
 
-  if (local.fakeBodies) return; // mode démo : pas de caméra
-  try {
-    await ensureCamera();
-    if (!visionReady()) { toast('Chargement de la détection des corps…', 15000); await initVision(); toast('Détection prête !', 1200); }
-  } catch (err) {
-    toast(err.message || 'Erreur de chargement de la détection.', 8000);
-  }
-  if (session && navigator.geolocation && geoWatch === null) {
+  if (session && navigator.geolocation && geoWatch === null && !local.fakeBodies) {
     geoWatch = navigator.geolocation.watchPosition(
       (p) => { myPos = { lat: p.coords.latitude, lon: p.coords.longitude }; },
       () => {}, { enableHighAccuracy: true, maximumAge: 2000 },
     );
+  }
+  if (local.fakeBodies) return; // mode démo : pas de caméra
+  try {
+    await ensureCamera();
+    // Mode zombies : pas besoin de détecter les corps (pas de tir entre joueurs).
+    if (coop) return;
+    if (!visionReady()) { toast('Chargement de la détection des corps…', 15000); await initVision(); toast('Détection prête !', 1200); }
+  } catch (err) {
+    toast(err.message || 'Erreur de chargement de la détection.', 8000);
   }
 }
 
 function leaveGame() {
   if (!local.inGame) return;
   local.inGame = false; local.firing = false;
-  document.body.classList.remove('in-game', 'dead', 'low-hp', 'aiming', 'scoped');
+  document.body.classList.remove('in-game', 'dead', 'low-hp', 'aiming', 'scoped', 'coop');
   $('stage').classList.add('hidden');
+  $('btn-fire').classList.remove('down');
   $('view').style.transform = '';
   if (geoWatch !== null) { navigator.geolocation.clearWatch(geoWatch); geoWatch = null; }
   myPos = null;
@@ -604,6 +778,11 @@ function tryFire() {
   const { w: vw, h: vh } = local.frame;
   const spread = (local.aiming ? (w.scope ? 0 : w.spread * 0.5) : w.spread) * vh;
   const ang = Math.random() * Math.PI * 2, rad = Math.sqrt(Math.random()) * spread;
+  if (coopMode()) {
+    fireAtZombies(vw / 2 + Math.cos(ang) * rad, vh / 2 + Math.sin(ang) * rad, k, w);
+    if (local.ammo[k] === 0) startReload();
+    return;
+  }
   const hit = hitTest(local.bodies, vw / 2 + Math.cos(ang) * rad, vh / 2 + Math.sin(ang) * rad);
   if (hit) {
     const head = hit.zone === 'head';
@@ -627,6 +806,24 @@ function tryFire() {
   if (local.ammo[k] === 0) startReload();
 }
 
+// Point de l'image (coordonnées de la vidéo) -> coordonnées normalisées de l'écran.
+function frameToNdc(fx, fy) {
+  const W = stage.clientWidth, H = stage.clientHeight, { w: vw, h: vh } = local.frame;
+  const sc = Math.max(W / vw, H / vh), ox = (W - vw * sc) / 2, oy = (H - vh * sc) / 2;
+  return [((fx * sc + ox) / W) * 2 - 1, 1 - ((fy * sc + oy) / H) * 2];
+}
+
+function fireAtZombies(fx, fy, k, w) {
+  if (!zombieView) return;
+  const hit = zombieView.raycast(...frameToNdc(fx, fy), { items: false });
+  if (!hit) return;
+  const head = hit.head;
+  const dmg = Math.round(w.dmg * (head ? HIT_MULT.head : HIT_MULT.torso));
+  session?.send({ t: 'zhit', zid: hit.id, dmg, head, weapon: k });
+  zombieView.flash(hit.id);
+  flashHit(head ? 'head' : ''); play('zhit'); if (head) play('head'); floater(dmg, head);
+}
+
 // Tir : toucher l'écran n'importe où (hors boutons). Rester appuyé = tir auto.
 const stage = $('stage');
 stage.addEventListener('pointerdown', (e) => {
@@ -637,6 +834,33 @@ stage.addEventListener('pointerdown', (e) => {
 });
 for (const evName of ['pointerup', 'pointercancel', 'pointerleave']) stage.addEventListener(evName, () => { local.firing = false; });
 stage.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Bouton de tir dédié (appui long = rafale avec le fusil).
+const fireBtn = $('btn-fire');
+fireBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  unlockAudio();
+  try { fireBtn.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  fireBtn.classList.add('down');
+  local.firing = true; tryFire();
+});
+for (const evName of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  fireBtn.addEventListener(evName, () => { fireBtn.classList.remove('down'); local.firing = false; });
+}
+fireBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+$('btn-pick').onclick = () => {
+  if (!canPlay() || !local.aimItem) return;
+  session?.send({ t: 'pick', item: local.aimItem.id });
+};
+
+$('btn-base').onclick = async () => {
+  if (!local.inGame) return;
+  if (!myBase) { await placeBase(); return; }
+  local.showBaseUntil = performance.now() + 8000;
+  const d = myPos ? Math.round(distanceM(myPos, myBase)) : null;
+  toast(d === null ? 'Base posée · GPS en attente' : `Ta base est à ${d} m · suis la flèche`, 2000);
+};
 
 $('btn-reload').onclick = startReload;
 $('btn-switch').onclick = switchWeapon;
@@ -679,7 +903,10 @@ function renderHud() {
   $('shield-fill').style.width = `${(p.shield / RULES.shieldMax) * 100}%`;
   $('heal-count').textContent = p.heals;
   $('btn-heal').classList.toggle('hidden', training);
-  $('btn-radar').classList.toggle('hidden', training);
+  $('btn-radar').classList.toggle('hidden', training || coopMode());
+  $('btn-base').classList.toggle('hidden', !coopMode());
+  $('btn-base').classList.toggle('on', !!p.atBase);
+  $('base-label').textContent = !myBase ? 'Poser base' : p.atBase ? 'À la base' : 'Base';
   $('radar-count').textContent = p.radar ?? 0;
   $('btn-radar').classList.toggle('empty', !(p.radar > 0));
   $('shield-text').textContent = p.shield > 0 ? `+${Math.ceil(p.shield)}` : '';
@@ -688,6 +915,9 @@ function renderHud() {
   if (training) {
     $('alive-count').textContent = ''; $('alive-label').textContent = 'Entraînement';
     $('kill-count').textContent = local.score; $('kill-label').textContent = 'pts';
+  } else if (coopMode()) {
+    $('alive-count').textContent = state.wave || '-'; $('alive-label').textContent = 'vague';
+    $('kill-count').textContent = p.zk || 0; $('kill-label').textContent = (p.zk || 0) > 1 ? 'zombies' : 'zombie';
   } else if (teamMode()) {
     const sc = state.score || [0, 0], mine = p.team ? 1 : 0;
     $('alive-count').innerHTML = `<span style="color:${teamCss(mine)}">${sc[mine]}</span><i>–</i><span style="color:${teamCss(1 - mine)}">${sc[1 - mine]}</span>`;
@@ -718,7 +948,11 @@ function renderClock() {
   renderObjective(now);
   let danger = false, text;
   if (state.phase === 'countdown') text = `Début dans ${fmtTime(state.t0 - now)}`;
-  else if (teamMode()) {
+  else if (coopMode()) {
+    const left = (state.zombies || []).filter((z) => !z.dead).length;
+    text = `Survis · ${fmtTime(state.endAt - now)} · ${left} zombie${left > 1 ? 's' : ''}`;
+    danger = left > 0 && (state.zombies || []).some((z) => !z.dead && z.target === myId() && z.state === 'attack');
+  } else if (teamMode()) {
     text = `${MODES[state.settings.mode].short} · ${fmtTime(state.endAt - now)}`;
     danger = state.endAt - now < 30000;
   } else if (now >= state.stormAt) { text = 'Tempête · tout le monde perd des PV'; danger = true; }
@@ -735,7 +969,7 @@ function renderClock() {
   }
   zi.textContent = text; zi.classList.toggle('danger', danger);
   const me_ = myPlayer();
-  if (teamMode() && me_ && !me_.alive) {
+  if ((teamMode() || coopMode()) && me_ && !me_.alive) {
     $('dead-note').textContent = me_.respawnAt ? `Retour en jeu dans ${Math.max(0, Math.ceil((me_.respawnAt - now) / 1000))} s` : '';
   }
 }
@@ -764,13 +998,33 @@ function objectiveTarget() {
   return null;
 }
 
+// Mode zombies : mission en cours, ou flèche vers la base quand on en a besoin.
+function coopObjective() {
+  const p = myPlayer();
+  if (!p) return null;
+  const hurt = p.hp <= state.settings.hp * 0.4;
+  if (myBase && !p.atBase && (hurt || performance.now() < (local.showBaseUntil || 0))) {
+    return { pt: myBase, r: BASE.radius, icon: 'home', color: '#ffc247', text: hurt ? 'Blessé : rejoins ta base' : 'Ta base', alert: null };
+  }
+  const m = MISSIONS[p.mission];
+  const text = m ? `Mission : ${m.text} · ${p.mprog}/${m.n}` : 'Toutes les missions sont accomplies';
+  return { pt: null, icon: 'skull', color: '#c88cff', text, alert: null };
+}
+
 function renderObjective() {
   const box = $('objective'), al = $('obj-alert');
-  const o = teamMode() && myPlayer()?.alive ? objectiveTarget() : null;
+  const o = myPlayer()?.alive ? (coopMode() ? coopObjective() : teamMode() ? objectiveTarget() : null) : null;
   box.classList.toggle('hidden', !o);
   al.classList.toggle('hidden', !o?.alert);
   if (!o) return;
   if (o.alert) al.textContent = o.alert;
+  if (!o.pt) {
+    $('obj-arrow').classList.add('hidden');
+    $('obj-icon').innerHTML = `<use href="#i-${o.icon}"/>`;
+    box.style.setProperty('--obj', o.color); box.classList.remove('on');
+    $('obj-text').textContent = o.text;
+    return;
+  }
   const pos = myPos, heading = getHeading();
   const dist = pos ? distanceM(pos, o.pt) : null;
   const arrow = $('obj-arrow');
@@ -846,6 +1100,7 @@ function drawOverlay() {
     octx.fillStyle = col; octx.fillText(label, (x0 + x1) / 2, y0 - 8 / zoom);
     octx.shadowBlur = 0;
   }
+  if (coopMode()) drawZombieHud(W, H, zoom);
   if (!training && radarLeft() > 0) {
     octx.translate(ox, oy);
     drawRadarMarkers(octx, { state, myId: myId(), myPos, heading: getHeading(), viewW: vw * sc, viewH: vh * sc, fov: CAMERA_HFOV, zoom, skip: new Set(local.bodies.map((b) => b.playerId).filter(Boolean)) });
@@ -857,7 +1112,7 @@ function renderRadar(now) {
   const btn = $('btn-radar');
   btn.classList.toggle('active', scan > 0);
   $('radar-label').textContent = scan > 0 ? `${Math.ceil(scan * RULES.radarTime / 1000)} s` : 'Radar';
-  drawMinimap($('minimap'), { state, myId: myId(), myPos: training ? null : myPos, heading: getHeading(), scan, now: hostNow(), marks: mapMarks() });
+  drawMinimap($('minimap'), { state, myId: myId(), myPos: training ? null : myPos, heading: getHeading(), scan, now: hostNow(), marks: mapMarks(), rel: relMarks() });
   void now;
 }
 
@@ -865,6 +1120,7 @@ function renderRadar(now) {
 // liste de { lat, lon, color, label }.
 function mapMarks() {
   const marks = [];
+  if (coopMode() && myBase) marks.push({ lat: myBase.lat, lon: myBase.lon, color: '#ffc247', label: 'M' });
   if (!teamMode()) return marks;
   state.flags?.forEach((f, t) => {
     marks.push({ lat: f.at.lat, lon: f.at.lon, color: teamCss(t), label: 'D' });
@@ -875,12 +1131,98 @@ function mapMarks() {
   return marks;
 }
 
+// Minimap du mode zombies : zombies (rouge) et objets, en mètres autour de moi.
+function relMarks() {
+  const m = local.meLocal;
+  if (!coopMode() || !m) return [];
+  const out = [];
+  for (const z of state.zombies || []) if (!z.dead) out.push({ e: z.x - m.x, n: z.y - m.y, color: '#ff3b4e', big: z.kind === 'brute' });
+  for (const it of state.items || []) out.push({ e: it.x - m.x, n: it.y - m.y, color: css(ITEMS.kinds[it.kind]?.color || [255, 255, 255]), shape: 'square' });
+  return out;
+}
+
+// Ma position en mètres autour de l'ancre de l'hôte, lissée (le GPS saute).
+function updateMeLocal(dt) {
+  const target = state.anchor && myPos ? toLocal(state.anchor, myPos) : { x: 0, y: 0 };
+  if (!local.meLocal) local.meLocal = { ...target };
+  const k = Math.min(1, dt * 1.5);
+  local.meLocal.x += (target.x - local.meLocal.x) * k;
+  local.meLocal.y += (target.y - local.meLocal.y) * k;
+}
+
+function coopFrame(now) {
+  const dt = Math.min(0.1, (now - (local.lastCoop || now)) / 1000); local.lastCoop = now;
+  updateMeLocal(dt);
+  const m = local.meLocal;
+  const bases = [];
+  for (const [pid, p] of Object.entries(state.players)) {
+    if (!p.base || p.gone) continue;
+    const b = state.anchor ? toLocal(state.anchor, p.base) : null;
+    if (b) bases.push({ key: pid, ...b, color: pid === myId() ? [255, 194, 71] : p.color, mine: pid === myId() });
+  }
+  local.zscreen = zombieView.update(now, {
+    zombies: state.zombies || [], items: state.items || [], bases, me: m, myId: myId(),
+    heading: getHeading() ?? 0, pitch: getPitch(), hfov: CAMERA_HFOV, frame: local.frame,
+    extrap: Math.max(0, (hostNow() - state.now) / 1000),
+  });
+  // Objet visé à portée : bouton « Ramasser ».
+  const aim = canPlay() ? zombieView.raycast(0, 0) : null;
+  const item = aim?.type === 'item' && aim.dist <= ITEMS.aimPickup ? aim : null;
+  local.aimItem = item;
+  $('btn-pick').classList.toggle('hidden', !item);
+  if (item) $('pick-text').textContent = `Ramasser · ${ITEMS.kinds[item.kind]?.name ?? ''}`;
+  const onZombie = aim?.type === 'zombie';
+  $('crosshair').classList.toggle('on-target', onZombie);
+  $('target-label').textContent = onZombie ? (ZOMBIE.kinds[state.zombies.find((z) => z.id === aim.id)?.kind]?.name ?? '') : '';
+  $('target-label').style.color = '#ff6a4d';
+  // Grognements : de temps en temps, un zombie proche se fait entendre.
+  if (now - local.lastGroan > 2600 + Math.random() * 2000) {
+    local.lastGroan = now;
+    const near = (state.zombies || []).filter((z) => !z.dead && Math.hypot(z.x - m.x, z.y - m.y) < 35);
+    if (near.length) spatial('groan', near[Math.floor(Math.random() * near.length)].id);
+  }
+}
+
+// HUD des zombies dessiné sur l'overlay : barres de vie et flèches au bord
+// de l'écran pour les zombies proches hors du champ.
+function drawZombieHud(W, H, zoom) {
+  for (const z of local.zscreen) {
+    if (z.dead || !z.vis || z.hp >= 1) continue;
+    const w = Math.max(26, Math.min(70, 600 / Math.max(1, z.dist))) / zoom, h = 5 / zoom;
+    octx.fillStyle = 'rgba(0,0,0,.6)'; octx.fillRect(z.sx - w / 2 - 1, z.sy - h - 1, w + 2, h + 2);
+    octx.fillStyle = z.hp > 0.5 ? '#3ddc84' : z.hp > 0.25 ? '#ffc247' : '#ff3b4e';
+    octx.fillRect(z.sx - w / 2, z.sy - h, w * Math.max(0, z.hp), h);
+  }
+  const m = local.meLocal, heading = getHeading() ?? 0;
+  if (!m || zoom > 1) return;
+  for (const z of state.zombies || []) {
+    if (z.dead) continue;
+    const dx = z.x - m.x, dy = z.y - m.y, d = Math.hypot(dx, dy);
+    if (d > 20) continue;
+    const rel = ((Math.atan2(dx, dy) * 180 / Math.PI - heading + 540) % 360) - 180;
+    if (Math.abs(rel) < CAMERA_HFOV / 2) continue;
+    // Flèche rouge sur le bord gauche ou droit (le bas est pris par le HUD),
+    // plus basse quand le zombie est derrière, plus opaque quand il est proche.
+    const right = rel > 0, back = (Math.abs(rel) - CAMERA_HFOV / 2) / (180 - CAMERA_HFOV / 2);
+    const x = right ? W - 30 : 30, y = H * (0.42 + back * 0.18);
+    octx.save();
+    octx.globalAlpha = Math.max(0.4, 1 - d / 20);
+    octx.translate(x, y); octx.rotate(right ? Math.PI / 2 : -Math.PI / 2);
+    octx.fillStyle = '#ff3b4e'; octx.strokeStyle = '#fff'; octx.lineWidth = 2;
+    octx.beginPath(); octx.moveTo(0, -14); octx.lineTo(11, 8); octx.lineTo(-11, 8); octx.closePath(); octx.fill(); octx.stroke();
+    octx.restore();
+  }
+}
+
 function loop(now) {
   if (!local.inGame) return;
   requestAnimationFrame(loop);
   if (!state) return;
 
-  if (local.fakeBodies) {
+  if (coopMode()) {
+    if (video.readyState >= 2 && video.videoWidth) local.frame = { w: video.videoWidth, h: video.videoHeight };
+    local.bodies = [];
+  } else if (local.fakeBodies) {
     local.bodies = local.fakeBodies; identify(local.bodies);
   } else if (visionReady() && video.readyState >= 2 && now - local.lastDetect >= 40) {
     local.lastDetect = now;
@@ -888,14 +1230,15 @@ function loop(now) {
     local.bodies = detect(video, local.aiming ? WEAPONS[local.weapon].zoom : 1); identify(local.bodies);
   }
 
+  if (coopMode() && zombieView) coopFrame(now);
   // Cible sous le viseur
-  const aim = hitTest(local.bodies, local.frame.w / 2, local.frame.h / 2);
+  const aim = coopMode() ? null : hitTest(local.bodies, local.frame.w / 2, local.frame.h / 2);
   const tp = aim?.body.playerId && state.players[aim.body.playerId];
   const ally = !training && tp && isAlly(aim.body.playerId);
-  $('crosshair').classList.toggle('on-target', !!aim && (training || !!tp) && !ally);
+  if (!coopMode()) $('crosshair').classList.toggle('on-target', !!aim && (training || !!tp) && !ally);
   $('crosshair').classList.toggle('on-ally', !!ally);
   const label = $('target-label');
-  if (aim && (training || tp)) {
+  if (coopMode()) { /* étiquette gérée par coopFrame */ } else if (aim && (training || tp)) {
     label.textContent = training ? 'Cible' : ally ? `Allié · ${tp.name}` : tp.name;
     label.style.color = training ? '#ffb020' : teamMode() ? teamCss(tp.team) : css(tp.color);
   } else label.textContent = '';
@@ -914,6 +1257,7 @@ function loop(now) {
 
 // ---------- Fin de partie ----------
 function showEnd() {
+  if (coopMode()) { showCoopEnd(); return; }
   if (teamMode()) { showTeamEnd(); return; }
   leaveGame();
   const id = myId(), win = state.winner === id;
@@ -947,8 +1291,32 @@ function showTeamEnd() {
   show('end');
 }
 
-$('btn-again').onclick = () => session?.game?.toLobby();
-$('btn-end-quit').onclick = () => { session?.close(); session = null; state = null; local.phase = null; show('home'); };
+function showCoopEnd() {
+  leaveGame();
+  const id = myId(), win = state.result === 'win';
+  const t = $('end-title'); t.textContent = win ? 'Survivants' : 'Submergés'; t.classList.toggle('win', win);
+  $('end-sub').textContent = `${win ? 'Vous avez tenu jusqu\'au bout' : 'Tout le monde est tombé'} · vague ${state.wave} · ${state.zkills} zombies tués`;
+  play(win ? 'win' : 'dead');
+  const mine = myPlayer();
+  if (mine) { profile.zk += mine.zk || 0; profile.best = Math.max(profile.best, state.wave || 0); saveProfile(); renderProfile(); }
+  const rows = Object.entries(state.players).sort((a, b) => (b[1].zk || 0) - (a[1].zk || 0) || (b[1].xp || 0) - (a[1].xp || 0));
+  $('end-ranking').innerHTML = rows.map(([pid, p], i) => `<li class="${pid === id ? 'me' : ''}"><span class="place">${i + 1}</span>${outfitHtml(p)}<b>${esc(p.name)}</b><span class="tag">${p.zk || 0} zombie${(p.zk || 0) > 1 ? 's' : ''} · ${p.xp || 0} XP · mission ${Math.min(p.mission || 0, MISSIONS.length)}/${MISSIONS.length}</span></li>`).join('');
+  const solo = session?.solo;
+  $('btn-again').disabled = !session?.isHost;
+  $('btn-again').textContent = solo ? 'Rejouer' : session?.isHost ? 'Retour au salon' : 'En attente de l\'hôte…';
+  show('end');
+}
+
+$('btn-again').onclick = () => {
+  if (session?.solo) {
+    // Solo : on relance directement une partie.
+    const g = session.game, anchor = state.anchor;
+    g.toLobby(); g.start(anchor);
+    return;
+  }
+  session?.game?.toLobby();
+};
+$('btn-end-quit').onclick = () => { session?.close(); session = null; state = null; local.phase = null; renderProfile(); show('home'); };
 
 // ---------- Démarrage ----------
 if (params.has('demo')) {

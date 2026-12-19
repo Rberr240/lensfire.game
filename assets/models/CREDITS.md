@@ -10,3 +10,11 @@ publié sous licence [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0
 | `sniper.glb` | blaster-f |
 
 Les fichiers sont compressés au format glTF binaire (Meshopt).
+
+## Zombie (mode zombies)
+
+`zombie/character-zombie.glb` (et sa texture `zombie/Textures/colormap.png`) vient du
+**Graveyard Kit** (version 5.0) de [Kenney](https://kenney.nl/assets/graveyard-kit), publié sous licence
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (domaine public). Le fichier de licence
+d'origine est conservé dans `zombie/License.txt`. Fichier non modifié (animations incluses :
+walk, sprint, attack-melee-right, die…).

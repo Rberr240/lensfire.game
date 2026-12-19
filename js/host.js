@@ -1,7 +1,7 @@
 // Logique de partie, exécutée uniquement sur le téléphone de l'hôte.
 // L'hôte fait autorité : PV, bouclier, éliminations, zone et classement.
 
-import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ } from './config.js';
+import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE } from './config.js';
 
 export function distanceM(a, b) {
   const R = 6371000, rad = Math.PI / 180;
@@ -26,6 +26,14 @@ export function offsetPos(p, dNorth, dEast) {
 }
 
 export const isTeamMode = (s) => !!MODES[s?.settings?.mode]?.teams;
+export const isCoop = (s) => !!MODES[s?.settings?.mode]?.coop;
+
+// Position GPS -> mètres (x vers l'est, y vers le nord) autour de anchor.
+export function toLocal(anchor, p) {
+  if (!anchor || !p) return { x: 0, y: 0 };
+  const R = 6371000, rad = Math.PI / 180;
+  return { x: (p.lon - anchor.lon) * rad * R * Math.cos(anchor.lat * rad), y: (p.lat - anchor.lat) * rad * R };
+}
 
 export function zoneRadius(s, now) {
   if (!s.zone) return Infinity;
@@ -48,14 +56,19 @@ export class HostGame {
       // Points GPS posés dans le salon (drapeaux de chaque équipe, colline).
       points: { flags: [null, null], hill: null },
       score: [0, 0], flags: null, hill: null,
+      // Mode zombies
+      anchor: null, zombies: [], items: [], wave: 0, zkills: 0, result: null,
     };
     this.pos = {};
     this.seen = {};
     this.nextSupply = 0;
+    this.zid = 0;
+    this.zsteps = 0;
     this.timer = setInterval(() => this.tick(), 1000);
+    this.ztimer = setInterval(() => this.zTick(), ZOMBIE.tickMs);
   }
 
-  destroy() { clearInterval(this.timer); }
+  destroy() { clearInterval(this.timer); clearInterval(this.ztimer); }
 
   push() { this.s.now = Date.now(); this.s.pos = this.pos; this.out({ t: 'state', s: this.s }); }
   ev(e) { this.out({ t: 'ev', ...e }); }
@@ -69,6 +82,7 @@ export class HostGame {
       caps: 0, hillTime: 0, respawnAt: 0,
       hp: this.s.settings.hp, shield: RULES.shieldMax, alive: true, kills: 0, dmg: 0, heals: RULES.healsStart, place: 0,
       radar: RULES.radarStart, radarUntil: 0,
+      ...freshCoop(),
     };
     this.seen[id] = Date.now();
     this.push();
@@ -133,6 +147,13 @@ export class HostGame {
         }
         break;
       case 'hit': this.onHit(id, m); break;
+      case 'zhit': this.onZombieHit(id, m); break;
+      case 'pick': this.onPick(id, m.item, true); break;
+      case 'base':
+        // Base personnelle (gardée dans le téléphone du joueur), envoyée à l'hôte.
+        if (Number.isFinite(m.lat) && Number.isFinite(m.lon)) { p.base = { lat: m.lat, lon: m.lon }; this.push(); }
+        else if (m.lat === null) { p.base = null; this.push(); }
+        break;
       case 'heal': this.onHeal(id); break;
       case 'radar': this.onRadar(id); break;
       default: break;
@@ -149,6 +170,7 @@ export class HostGame {
   // Ce qui manque pour lancer la partie, ou null.
   startProblem(center) {
     const s = this.s, ids = Object.keys(s.players);
+    if (isCoop(s)) return ids.length < 1 ? 'Aucun joueur.' : null; // jouable seul
     if (ids.length < 2) return 'Il faut au moins 2 joueurs.';
     if (!isTeamMode(s)) return null;
     const mode = s.settings.mode;
@@ -165,15 +187,19 @@ export class HostGame {
     const ids = Object.keys(s.players);
     if (s.phase !== 'lobby' || this.startProblem(center)) return false;
     for (const id of ids) {
-      Object.assign(s.players[id], { hp: s.settings.hp, shield: RULES.shieldMax, alive: true, kills: 0, dmg: 0, heals: RULES.healsStart, place: 0, caps: 0, hillTime: 0, respawnAt: 0, radar: RULES.radarStart, radarUntil: 0 });
+      Object.assign(s.players[id], { hp: s.settings.hp, shield: RULES.shieldMax, alive: true, kills: 0, dmg: 0, heals: RULES.healsStart, place: 0, caps: 0, hillTime: 0, respawnAt: 0, radar: RULES.radarStart, radarUntil: 0, ...freshCoop() });
     }
     const now = Date.now();
     const team = isTeamMode(s);
     s.t0 = now + s.settings.hide * 1000;
     s.endAt = s.t0 + s.settings.duration * 1000;
-    s.zone = !team && center && s.settings.zone > 0 ? { lat: center.lat, lon: center.lon, r0: s.settings.zone } : null;
+    const coop = isCoop(s);
+    s.zone = !team && !coop && center && s.settings.zone > 0 ? { lat: center.lat, lon: center.lon, r0: s.settings.zone } : null;
     s.stormAt = s.endAt + (s.zone ? RULES.stormDelayWithZone : 0);
     s.score = [0, 0]; s.flags = null; s.hill = null;
+    s.anchor = coop && center ? { lat: center.lat, lon: center.lon } : null;
+    s.zombies = []; s.items = []; s.wave = 0; s.zkills = 0; s.result = null;
+    this.waveLeft = 0; this.nextSpawn = 0; this.nextWave = s.t0 + 3000; this.nextGround = s.t0 + ITEMS.groundEvery;
     if (team) {
       // Équipe vide : on rééquilibre.
       const byTeam = [ids.filter((id) => !s.players[id].team), ids.filter((id) => s.players[id].team)];
@@ -202,16 +228,17 @@ export class HostGame {
     const s = this.s;
     s.phase = 'lobby'; s.winner = null; s.winTeam = null; s.zone = null;
     s.score = [0, 0]; s.flags = null; s.hill = null;
+    s.zombies = []; s.items = []; s.wave = 0; s.zkills = 0; s.result = null; s.anchor = null;
     for (const [id, p] of Object.entries(s.players)) {
       if (p.gone) delete s.players[id];
-      else Object.assign(p, { hp: s.settings.hp, shield: RULES.shieldMax, alive: true, kills: 0, dmg: 0, heals: RULES.healsStart, place: 0, caps: 0, hillTime: 0, respawnAt: 0, radar: RULES.radarStart, radarUntil: 0 });
+      else Object.assign(p, { hp: s.settings.hp, shield: RULES.shieldMax, alive: true, kills: 0, dmg: 0, heals: RULES.healsStart, place: 0, caps: 0, hillTime: 0, respawnAt: 0, radar: RULES.radarStart, radarUntil: 0, ...freshCoop() });
     }
     this.push();
   }
 
   onHit(from, m) {
     const s = this.s;
-    if (s.phase !== 'playing' || from === m.target) return;
+    if (s.phase !== 'playing' || from === m.target || isCoop(s)) return;
     const a = s.players[from], v = s.players[m.target];
     if (!a?.alive || !v?.alive || !WEAPONS[m.weapon]) return;
     if (isTeamMode(s) && a.team === v.team) return; // pas de tir allié
@@ -258,6 +285,14 @@ export class HostGame {
     if (!p.alive) return;
     p.alive = false; p.hp = 0; p.shield = 0;
     const team = isTeamMode(s);
+    if (isCoop(s)) {
+      p.respawnAt = p.gone ? 0 : Date.now() + ZOMBIE.respawn;
+      this.ev({ e: 'kill', victim: id, killer: null, cause, head: false });
+      // Défaite quand plus personne n'est debout.
+      const standing = Object.values(s.players).filter((q) => q.alive && !q.gone).length;
+      if (!standing && s.phase === 'playing') { s.result = 'lose'; s.phase = 'ended'; }
+      return;
+    }
     if (team) {
       p.respawnAt = p.gone ? 0 : Date.now() + OBJ.respawn;
       this.dropFlag(id);
@@ -279,7 +314,7 @@ export class HostGame {
   // déclaré vainqueur si tout le monde tombe en même temps).
   checkEnd(lastDead) {
     const s = this.s;
-    if (s.phase !== 'playing' || isTeamMode(s)) return;
+    if (s.phase !== 'playing' || isTeamMode(s) || isCoop(s)) return;
     const alive = Object.keys(s.players).filter((pid) => s.players[pid].alive);
     if (alive.length > 1) return;
     s.winner = alive[0] || lastDead || null;
@@ -294,7 +329,9 @@ export class HostGame {
       if (!p.host && !p.gone && now - (this.seen[id] || 0) > 20000) this.leave(id);
     }
     if (s.phase === 'countdown' && now >= s.t0) { s.phase = 'playing'; this.checkEnd(null); }
-    if (s.phase === 'playing' && isTeamMode(s)) {
+    if (s.phase === 'playing' && isCoop(s)) {
+      this.tickCoop(now);
+    } else if (s.phase === 'playing' && isTeamMode(s)) {
       this.tickObjective(now);
     } else if (s.phase === 'playing') {
       const ids = Object.keys(s.players);
@@ -428,4 +465,204 @@ export class HostGame {
       if (s.score[owner] >= OBJ.hillTarget) this.endTeams(owner);
     }
   }
+
+  // ---------- Mode zombies (coopération) ----------
+  // Position d'un joueur en mètres autour de l'ancre (0,0 sans GPS).
+  local(id) {
+    const s = this.s;
+    return s.anchor && this.pos[id] ? toLocal(s.anchor, this.pos[id]) : { x: 0, y: 0 };
+  }
+
+  baseLocal(p) {
+    const s = this.s;
+    if (!p.base) return null;
+    if (!s.anchor) return null;
+    return toLocal(s.anchor, p.base);
+  }
+
+  addXp(id, amount, why) {
+    const p = this.s.players[id];
+    if (!p || amount <= 0) return;
+    p.xp += amount;
+    this.ev({ e: 'xp', id, amount, why });
+  }
+
+  // Avance la mission du joueur. kind : 'kill' | 'head' | 'pick'.
+  progress(id, kind) {
+    const p = this.s.players[id];
+    const m = MISSIONS[p?.mission];
+    if (!m) return;
+    if (m.kind === kind || (m.kind === 'kill' && kind === 'head')) p.mprog++;
+    if (p.mprog >= m.n) {
+      this.ev({ e: 'mission', id, i: p.mission, xp: m.xp });
+      this.addXp(id, m.xp, 'mission');
+      p.mission++; p.mprog = 0;
+    }
+  }
+
+  onZombieHit(from, m) {
+    const s = this.s, a = s.players[from];
+    if (s.phase !== 'playing' || !isCoop(s) || !a?.alive || !WEAPONS[m.weapon]) return;
+    const z = s.zombies.find((q) => q.id === m.zid);
+    if (!z || z.dead) return;
+    const amount = Math.max(1, Math.min(RULES.maxDmgPerHit, Math.round(+m.dmg) || 0));
+    const dealt = Math.min(z.hp, amount);
+    z.hp -= dealt; a.dmg += dealt;
+    if (z.hp <= 0) this.killZombie(z, from, !!m.head);
+    else this.ev({ e: 'zhurt', zid: z.id, by: from, amount: dealt, head: !!m.head });
+    this.push();
+  }
+
+  killZombie(z, by, head) {
+    const s = this.s, k = ZOMBIE.kinds[z.kind], p = s.players[by];
+    z.dead = true; z.hp = 0; z.deadAt = Date.now(); z.vx = 0; z.vy = 0; z.state = 'dead';
+    s.zkills++;
+    if (p) { p.zk++; p.kills++; }
+    this.ev({ e: 'zkill', zid: z.id, by, head, kind: z.kind });
+    if (p) {
+      this.addXp(by, k.xp + (head ? ZOMBIE.headXp : 0), head ? 'head' : 'kill');
+      this.progress(by, head ? 'head' : 'kill');
+    }
+    if (Math.random() < ITEMS.dropChance) this.spawnItem(z.x, z.y);
+  }
+
+  spawnItem(x, y, kind) {
+    const s = this.s;
+    if (s.items.length >= ITEMS.max) return;
+    const kinds = Object.keys(ITEMS.kinds);
+    kind ||= kinds[Math.floor(Math.random() * kinds.length)];
+    s.items.push({ id: ++this.zid, kind, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, until: Date.now() + ITEMS.life });
+  }
+
+  // Ramassage. aimed : le joueur a visé l'objet (distance plus large).
+  onPick(id, itemId, aimed = false) {
+    const s = this.s, p = s.players[id];
+    if (s.phase !== 'playing' || !isCoop(s) || !p?.alive) return;
+    const i = s.items.findIndex((q) => q.id === itemId);
+    if (i < 0) return;
+    const it = s.items[i], me = this.local(id);
+    if (Math.hypot(it.x - me.x, it.y - me.y) > (aimed ? ITEMS.aimPickup : ITEMS.pickupRadius)) return;
+    s.items.splice(i, 1);
+    const def = ITEMS.kinds[it.kind];
+    if (def.hp) p.hp = Math.min(s.settings.hp, p.hp + def.hp);
+    if (def.shield) p.shield = Math.min(RULES.shieldMax, p.shield + def.shield);
+    this.ev({ e: 'pick', id, kind: it.kind, item: it.id });
+    if (def.xp) this.addXp(id, def.xp, 'item');
+    this.progress(id, 'pick');
+    this.push();
+  }
+
+  spawnZombie(now) {
+    const s = this.s;
+    const alive = Object.keys(s.players).filter((id) => s.players[id].alive);
+    if (!alive.length) return;
+    const near = this.local(alive[Math.floor(Math.random() * alive.length)]);
+    const ang = Math.random() * Math.PI * 2;
+    const r = ZOMBIE.spawnMin + Math.random() * (ZOMBIE.spawnMax - ZOMBIE.spawnMin);
+    const w = s.wave;
+    const roll = Math.random();
+    const kind = w >= 5 && roll < 0.15 ? 'brute' : w >= 3 && roll < 0.4 ? 'runner' : 'walker';
+    const def = ZOMBIE.kinds[kind];
+    const hp = def.hp + ZOMBIE.hpPerWave * Math.max(0, w - 1);
+    s.zombies.push({
+      id: ++this.zid, kind, x: near.x + Math.cos(ang) * r, y: near.y + Math.sin(ang) * r,
+      vx: 0, vy: 0, hp, max: hp, state: 'walk', target: null, lastAtk: 0, dead: false, deadAt: 0, born: now,
+    });
+  }
+
+  // Simulation des zombies (4 fois par seconde).
+  zTick() {
+    const s = this.s;
+    if (s.phase !== 'playing' || !isCoop(s)) return;
+    const now = Date.now(), dt = ZOMBIE.tickMs / 1000;
+    // Vagues
+    const living = s.zombies.filter((z) => !z.dead);
+    if (this.waveLeft <= 0 && !living.length && now >= this.nextWave) {
+      s.wave++;
+      this.waveLeft = ZOMBIE.firstWave + ZOMBIE.perWave * (s.wave - 1);
+      this.nextSpawn = now;
+      this.ev({ e: 'wave', n: s.wave, count: this.waveLeft });
+    }
+    if (this.waveLeft > 0 && now >= this.nextSpawn && living.length < ZOMBIE.maxAlive) {
+      this.spawnZombie(now); this.waveLeft--; this.nextSpawn = now + ZOMBIE.spawnGap;
+      if (this.waveLeft <= 0) this.nextWave = Infinity;
+    }
+    // Déplacement et attaques
+    const players = Object.keys(s.players).filter((id) => s.players[id].alive).map((id) => ({ id, ...this.local(id) }));
+    for (const z of s.zombies) {
+      if (z.dead) continue;
+      const def = ZOMBIE.kinds[z.kind];
+      let best = null, bd = Infinity;
+      for (const p of players) { const d = Math.hypot(p.x - z.x, p.y - z.y); if (d < bd) { bd = d; best = p; } }
+      if (!best) { z.vx = 0; z.vy = 0; z.state = 'idle'; z.target = null; continue; }
+      z.target = best.id;
+      if (bd > ZOMBIE.attackRange) {
+        const sp = def.speed;
+        z.vx = ((best.x - z.x) / bd) * sp; z.vy = ((best.y - z.y) / bd) * sp;
+        const step = Math.min(sp * dt, bd - ZOMBIE.attackRange * 0.8);
+        z.x += (z.vx / sp) * step; z.y += (z.vy / sp) * step;
+        z.state = 'walk';
+      } else {
+        z.vx = 0; z.vy = 0; z.state = 'attack';
+        if (now - z.lastAtk >= ZOMBIE.attackEvery) {
+          z.lastAtk = now;
+          this.ev({ e: 'zattack', zid: z.id, victim: best.id });
+          this.damage(best.id, def.dmg, null, 'zombie', false);
+          if (s.phase !== 'playing') return;
+        }
+      }
+    }
+    // Corps et objets expirés
+    s.zombies = s.zombies.filter((z) => !z.dead || now - z.deadAt < ZOMBIE.corpseMs);
+    s.items = s.items.filter((it) => it.until > now);
+    if (s.wave > 0 && !s.zombies.some((z) => !z.dead) && this.waveLeft <= 0 && this.nextWave === Infinity) {
+      this.nextWave = now + ZOMBIE.wavePause;
+      this.ev({ e: 'waveclear', n: s.wave, next: this.nextWave });
+    }
+    // Ramassage automatique en marchant
+    for (const p of players) {
+      for (const it of [...s.items]) {
+        if (Math.hypot(it.x - p.x, it.y - p.y) <= ITEMS.pickupRadius) this.onPick(p.id, it.id);
+      }
+    }
+    if (++this.zsteps % ZOMBIE.pushEvery === 0) this.push();
+  }
+
+  // Chaque seconde : réapparition, base, objets au sol, fin de partie.
+  tickCoop(now) {
+    const s = this.s;
+    for (const [id, p] of Object.entries(s.players)) {
+      if (!p.alive && !p.gone && p.respawnAt && now >= p.respawnAt) {
+        Object.assign(p, { alive: true, hp: s.settings.hp, shield: RULES.shieldMax, heals: Math.max(p.heals, RULES.healsStart), respawnAt: 0 });
+        this.ev({ e: 'respawn', id });
+      }
+      if (!p.alive) continue;
+      // Base : soin progressif et munitions.
+      const b = this.baseLocal(p);
+      const me = this.local(id);
+      const atBase = !!(b && this.pos[id] && Math.hypot(b.x - me.x, b.y - me.y) <= BASE.radius);
+      if (atBase !== !!p.atBase) { p.atBase = atBase; if (atBase) this.ev({ e: 'atbase', id }); }
+      if (atBase) {
+        p.hp = Math.min(s.settings.hp, p.hp + BASE.healPerSec);
+        if (now - (p.baseAmmoAt || 0) >= BASE.ammoEvery) { p.baseAmmoAt = now; this.ev({ e: 'baseammo', id }); }
+      }
+    }
+    this.supply(now);
+    // Objet posé au sol, à aller chercher.
+    if (now >= this.nextGround) {
+      this.nextGround = now + ITEMS.groundEvery;
+      const alive = Object.keys(s.players).filter((id) => s.players[id].alive);
+      if (alive.length) {
+        const c = this.local(alive[Math.floor(Math.random() * alive.length)]);
+        const a = Math.random() * Math.PI * 2, r = ITEMS.groundMin + Math.random() * (ITEMS.groundMax - ITEMS.groundMin);
+        this.spawnItem(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r);
+      }
+    }
+    if (s.phase === 'playing' && now >= s.endAt) { s.result = 'win'; s.phase = 'ended'; }
+  }
+}
+
+// Champs propres au mode zombies, remis à zéro à chaque partie.
+function freshCoop() {
+  return { xp: 0, zk: 0, mission: 0, mprog: 0, atBase: false, baseAmmoAt: 0 };
 }

@@ -1,0 +1,298 @@
+// Zombies, objets au sol et bases en réalité augmentée (three.js).
+// Le monde est en mètres : x vers l'est, z vers le sud (−nord), y vers le haut.
+// La caméra virtuelle suit la boussole (cap) et l'inclinaison du téléphone,
+// et se place à la position GPS du joueur. Le canvas est dans #view : il est
+// zoomé avec la vidéo quand on vise.
+
+import * as THREE from 'three';
+import { GLTFLoader } from '../vendor/three/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from '../vendor/three/utils/SkeletonUtils.js';
+import { ZOMBIE, ITEMS, BASE } from './config.js';
+
+const RAD = Math.PI / 180;
+const EYE = 1.45;          // hauteur du téléphone (m)
+const ZOMBIE_H = 1.8;      // taille d'un zombie normal (m)
+const MIN_DIST = 2;        // en dessous, le zombie est repoussé devant la caméra
+
+const MODEL_URL = 'assets/models/zombie/character-zombie.glb';
+
+const rgb = (c) => new THREE.Color(c[0] / 255, c[1] / 255, c[2] / 255);
+
+// Rayon / sphère : distance le long du rayon, ou Infinity.
+function raySphere(ray, center, r) {
+  const oc = ray.origin.clone().sub(center);
+  const b = oc.dot(ray.direction), c = oc.lengthSq() - r * r;
+  const h = b * b - c;
+  if (h < 0) return Infinity;
+  const t = -b - Math.sqrt(h);
+  return t > 0 ? t : Infinity;
+}
+
+export function createZombieView(canvas) {
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
+  } catch {
+    canvas.style.display = 'none';
+    return { update: () => [], raycast: () => null, flash() {}, setVisible() {}, ready: () => false };
+  }
+  renderer.setClearColor(0x000000, 0);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 400);
+  camera.rotation.order = 'YXZ';
+  scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x4a4030, 2.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(-3, 8, 4); scene.add(sun);
+
+  // ---------- Modèle zombie (Kenney, Graveyard Kit, CC0) ----------
+  let template = null, clips = [], modelH = 1;
+  new GLTFLoader().loadAsync(MODEL_URL).then((gltf) => {
+    template = gltf.scene;
+    clips = gltf.animations;
+    const box = new THREE.Box3().setFromObject(template);
+    modelH = Math.max(0.1, box.max.y - box.min.y);
+  }).catch(() => { /* on garde le zombie de secours */ });
+
+  // Zombie de secours (si le modèle ne charge pas) : silhouette en blocs.
+  function fallbackZombie() {
+    const g = new THREE.Group();
+    const skin = new THREE.MeshLambertMaterial({ color: 0x6fa35a }), cloth = new THREE.MeshLambertMaterial({ color: 0x4b3b5c });
+    const box = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); g.add(b); return b; };
+    box(0.5, 0.6, 0.3, cloth, 0, 1.05, 0); box(0.36, 0.36, 0.36, skin, 0, 1.55, 0);
+    box(0.16, 0.7, 0.16, cloth, -0.13, 0.4, 0); box(0.16, 0.7, 0.16, cloth, 0.13, 0.4, 0);
+    box(0.14, 0.14, 0.6, skin, -0.33, 1.2, 0.25); box(0.14, 0.14, 0.6, skin, 0.33, 1.2, 0.25);
+    return { root: g, mixer: null, actions: {}, mats: [skin, cloth] };
+  }
+
+  function makeZombie(kind) {
+    const def = ZOMBIE.kinds[kind] || ZOMBIE.kinds.walker;
+    let z;
+    if (template) {
+      const root = cloneSkinned(template);
+      const mats = [];
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        o.material = o.material.clone();
+        if (def.tint) o.material.color.multiply(new THREE.Color(...def.tint));
+        mats.push(o.material);
+      });
+      root.scale.setScalar((ZOMBIE_H / modelH) * def.scale);
+      const mixer = new THREE.AnimationMixer(root);
+      const actions = {};
+      for (const name of ['walk', 'sprint', 'idle', 'attack-melee-right', 'die']) {
+        const clip = clips.find((c) => c.name === name);
+        if (clip) actions[name] = mixer.clipAction(clip);
+      }
+      if (actions.die) { actions.die.setLoop(THREE.LoopOnce, 1); actions.die.clampWhenFinished = true; }
+      z = { root, mixer, actions, mats };
+    } else {
+      z = fallbackZombie();
+      z.root.scale.setScalar(def.scale);
+    }
+    const holder = new THREE.Group(); holder.add(z.root); scene.add(holder);
+    return { ...z, holder, scale: def.scale, anim: null, flashUntil: 0, pos: null, fade: 1 };
+  }
+
+  function playAnim(z, name) {
+    if (z.anim === name || !z.mixer) return;
+    const next = z.actions[name] || (name === 'sprint' ? z.actions.walk : null);
+    if (!next) return;
+    const prev = z.anim && (z.actions[z.anim] || z.actions.walk);
+    next.reset().play();
+    if (prev && prev !== next) prev.crossFadeTo(next, 0.2, false);
+    z.anim = name;
+  }
+
+  // ---------- Objets au sol ----------
+  function makeItem(kind) {
+    const def = ITEMS.kinds[kind] || ITEMS.kinds.ammo;
+    const col = rgb(def.color);
+    const g = new THREE.Group();
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshLambertMaterial({ color: col, emissive: col, emissiveIntensity: 0.35 }));
+    crate.position.y = 0.55; g.add(crate);
+    const edge = new THREE.LineSegments(new THREE.EdgesGeometry(crate.geometry), new THREE.LineBasicMaterial({ color: 0xffffff }));
+    crate.add(edge);
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.25, 6, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    beam.position.y = 3; g.add(beam);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.55, 0.75, 32),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; g.add(ring);
+    scene.add(g);
+    return { g, crate };
+  }
+
+  // ---------- Bases ----------
+  function makeBase(color, mine) {
+    const col = rgb(color);
+    const g = new THREE.Group();
+    const wall = new THREE.MeshLambertMaterial({ color: 0xe8e0d0 }), roofM = new THREE.MeshLambertMaterial({ color: col });
+    const house = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 1.6), wall); house.position.y = 0.6; g.add(house);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.35, 0.9, 4), roofM); roof.position.y = 1.65; roof.rotation.y = Math.PI / 4; g.add(roof);
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.25, 0.6, 40, 16, 1, true),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: mine ? 0.28 : 0.15, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    beam.position.y = 20; g.add(beam);
+    // Zone de la base, au sol.
+    const zone = new THREE.Mesh(
+      new THREE.RingGeometry(BASE.radius - 0.25, BASE.radius, 64),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    zone.rotation.x = -Math.PI / 2; zone.position.y = 0.03; g.add(zone);
+    scene.add(g);
+    return { g, house: [house, roof] };
+  }
+
+  const zMap = new Map(), iMap = new Map(), bMap = new Map();
+  const st = { w: 0, h: 0, last: 0, visible: true };
+  let lastZombies = [], lastItems = [];
+
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h || (w === st.w && h === st.h)) return;
+    st.w = w; st.h = h;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    renderer.setSize(w, h, false);
+  }
+
+  // Place un objet du monde (mètres) en coordonnées three.js, relatif au joueur,
+  // en le gardant à au moins minD mètres.
+  function place(obj, x, y, me, minD = 0) {
+    let dx = x - me.x, dy = y - me.y;
+    const d = Math.hypot(dx, dy);
+    if (minD && d < minD) { const k = d > 0.01 ? minD / d : 0; dx = d > 0.01 ? dx * k : 0; dy = d > 0.01 ? dy * k : -minD; }
+    obj.position.set(dx, 0, -dy);
+    return d;
+  }
+
+  return {
+    ready: () => !!template,
+    setVisible(v) { st.visible = v; canvas.style.opacity = v ? 1 : 0; },
+
+    // Une touche visuelle immédiate quand on touche un zombie.
+    flash(zid) { const z = zMap.get(zid); if (z) z.flashUntil = performance.now() + 140; },
+
+    // o : { zombies, items, bases: [{ key, x, y, color, mine }], me: { x, y },
+    //       heading, pitch, hfov, frame: { w, h }, extrap (s) }
+    // Renvoie, pour l'interface 2D, la position à l'écran de chaque zombie.
+    update(now, o) {
+      resize();
+      const dt = Math.min(0.1, (now - (st.last || now)) / 1000); st.last = now;
+      const W = st.w, H = st.h;
+      if (!W || !H) return [];
+      // Champ de vision réellement affiché (la vidéo est recadrée en « cover »).
+      const { w: vw, h: vh } = o.frame;
+      const sc = Math.max(W / vw, H / vh);
+      const tanH = Math.tan((o.hfov / 2) * RAD);
+      camera.fov = 2 * Math.atan(tanH * H / (vw * sc)) / RAD;
+      camera.aspect = W / H;
+      camera.updateProjectionMatrix();
+      camera.position.set(0, EYE, 0);
+      camera.rotation.set((o.pitch || 0) * RAD, -(o.heading || 0) * RAD, 0);
+      camera.updateMatrixWorld();
+
+      const me = o.me;
+      const seen = new Set();
+      lastZombies = [];
+      for (const zs of o.zombies) {
+        seen.add(zs.id);
+        let z = zMap.get(zs.id);
+        if (!z) { z = makeZombie(zs.kind); zMap.set(zs.id, z); }
+        // Position extrapolée à partir de la vitesse envoyée par l'hôte.
+        const ex = zs.dead ? 0 : Math.min(0.7, o.extrap);
+        const tx = zs.x + (zs.vx || 0) * ex, ty = zs.y + (zs.vy || 0) * ex;
+        if (!z.pos) z.pos = { x: tx, y: ty };
+        const k = Math.min(1, dt * 6);
+        z.pos.x += (tx - z.pos.x) * k; z.pos.y += (ty - z.pos.y) * k;
+        const dist = place(z.holder, z.pos.x, z.pos.y, me, MIN_DIST);
+        // Le zombie regarde sa cible (moi s'il me vise, sinon sa direction).
+        let fx = me.x - z.pos.x, fy = me.y - z.pos.y;
+        if (zs.target !== o.myId && Math.hypot(zs.vx || 0, zs.vy || 0) > 0.05) { fx = zs.vx; fy = zs.vy; }
+        z.holder.rotation.y = Math.atan2(fx, -fy);
+        if (zs.dead) playAnim(z, 'die');
+        else if (zs.state === 'attack') playAnim(z, 'attack-melee-right');
+        else if (zs.state === 'idle') playAnim(z, 'idle');
+        else playAnim(z, zs.kind === 'runner' ? 'sprint' : 'walk');
+        z.mixer?.update(dt * (zs.kind === 'brute' ? 0.75 : 1));
+        // Clignotement rouge quand il est touché, fondu quand il meurt.
+        const hit = performance.now() < z.flashUntil;
+        z.fade = zs.dead ? Math.max(0, z.fade - dt * 0.6) : 1;
+        for (const m of z.mats) {
+          if (m.emissive) { m.emissive.setRGB(hit ? 0.9 : 0, 0, 0); }
+          m.transparent = z.fade < 1; m.opacity = z.fade;
+        }
+        z.holder.visible = z.fade > 0.02;
+        // Position de la tête à l'écran (barre de vie, étiquettes).
+        const p = z.holder.position.clone().setY(ZOMBIE_H * z.scale + 0.15).project(camera);
+        const vis = p.z < 1 && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.1;
+        lastZombies.push({ id: zs.id, sx: (p.x + 1) / 2 * W, sy: (1 - p.y) / 2 * H, vis, dist, hp: zs.hp / zs.max, dead: zs.dead, kind: zs.kind, holder: z.holder, scale: z.scale });
+      }
+      for (const [id, z] of zMap) {
+        if (seen.has(id)) continue;
+        scene.remove(z.holder); zMap.delete(id);
+      }
+
+      // Objets au sol
+      const iseen = new Set();
+      lastItems = [];
+      for (const it of o.items) {
+        iseen.add(it.id);
+        let m = iMap.get(it.id);
+        if (!m) { m = makeItem(it.kind); iMap.set(it.id, m); }
+        const dist = place(m.g, it.x, it.y, me);
+        m.crate.rotation.y = now / 700; m.crate.position.y = 0.55 + Math.sin(now / 300 + it.id) * 0.08;
+        lastItems.push({ id: it.id, kind: it.kind, dist, obj: m.g });
+      }
+      for (const [id, m] of iMap) { if (!iseen.has(id)) { scene.remove(m.g); iMap.delete(id); } }
+
+      // Bases
+      const bseen = new Set();
+      for (const b of o.bases) {
+        bseen.add(b.key);
+        let m = bMap.get(b.key);
+        if (!m) { m = makeBase(b.color, b.mine); bMap.set(b.key, m); }
+        const d = place(m.g, b.x, b.y, me);
+        // Trop près : la maison entourerait la caméra, on ne garde que le faisceau.
+        for (const h of m.house) h.visible = d > 4;
+      }
+      for (const [k, m] of bMap) { if (!bseen.has(k)) { scene.remove(m.g); bMap.delete(k); } }
+
+      if (st.visible) renderer.render(scene, camera);
+      return lastZombies;
+    },
+
+    // Tir : rayon partant de la caméra vers le point (ndcX, ndcY) de l'écran.
+    // Renvoie le zombie (ou l'objet) touché le plus proche.
+    raycast(nx, ny, { items = true } = {}) {
+      const rc = new THREE.Raycaster();
+      rc.setFromCamera(new THREE.Vector2(nx, ny), camera);
+      const ray = rc.ray;
+      let best = null;
+      const v = new THREE.Vector3();
+      for (const z of lastZombies) {
+        if (z.dead) continue;
+        const s = z.scale, base = z.holder.position;
+        // Tête : une sphère. Corps : quelques sphères empilées (zones élargies
+        // pour compenser l'imprécision du GPS et de la boussole).
+        const th = raySphere(ray, v.set(base.x, ZOMBIE_H * s * 0.86, base.z), 0.3 * s);
+        if (th < (best?.t ?? Infinity)) best = { type: 'zombie', id: z.id, head: true, t: th };
+        for (const hgt of [0.2, 0.42, 0.62]) {
+          const tb = raySphere(ray, v.set(base.x, ZOMBIE_H * s * hgt, base.z), 0.36 * s);
+          if (tb < (best?.t ?? Infinity) - 0.05) best = { type: 'zombie', id: z.id, head: false, t: tb };
+        }
+      }
+      if (items) {
+        for (const it of lastItems) {
+          const p = it.obj.position;
+          const t = raySphere(ray, v.set(p.x, 0.55, p.z), 0.7);
+          if (t < (best?.t ?? Infinity)) best = { type: 'item', id: it.id, kind: it.kind, dist: it.dist, t };
+        }
+      }
+      return best;
+    },
+  };
+}

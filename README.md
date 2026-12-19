@@ -8,6 +8,10 @@
   <img src="docs/hud.png" width="820" alt="Vue de jeu : la caméra détecte les joueurs, l'arme est visible à l'écran">
 </p>
 
+> **Fork de [Lensfire](https://github.com/MonsieurIpip/lensfire) par MonsieurIpip** (licence MIT, conservée).
+> Ce fork ajoute un **mode zombies en coopération** : zombies virtuels en réalité augmentée, bouton de tir,
+> XP et niveaux, objets à ramasser, missions, base personnelle et sons. Voir [Mode zombies](#mode-zombies-fork).
+
 Lensfire est un jeu de tir en réalité augmentée qui se joue **dans le navigateur du téléphone**, tenu à l'horizontale. Pas d'application à installer, pas de compte, pas de serveur : tu partages un lien, tes amis l'ouvrent, et la partie commence.
 
 ## ▶ [Jouer maintenant : monsieuripip.github.io/lensfire](https://monsieuripip.github.io/lensfire/)
@@ -18,6 +22,7 @@ Lensfire est un jeu de tir en réalité augmentée qui se joue **dans le navigat
 
 - [Comment on joue](#comment-on-joue)
 - [Modes de jeu](#modes-de-jeu)
+- [Mode zombies (fork)](#mode-zombies-fork)
 - [Fonctionnalités](#fonctionnalités)
 - [Captures d'écran](#captures-décran)
 - [Armes et règles](#armes-et-règles)
@@ -229,6 +234,22 @@ Pour ajouter une arme, ajoute une entrée dans `WEAPONS`, son nom dans `WEAPON_O
 - **iPhone.** Pas de plein écran ni de vibrations dans Safari. « Ajouter à l'écran d'accueil » donne une vue plus immersive.
 - **Batterie.** Caméra, détection et GPS consomment beaucoup. Prévoyez de la charge.
 
+## Mode zombies (fork)
+
+Choisis **Zombies · coopération** dans le salon (l'hôte peut lancer seul), ou touche **Zombies solo** sur l'accueil pour jouer sans réseau.
+
+- **Zombies en AR.** Des zombies 3D (modèle Kenney) apparaissent à 14–30 m autour des joueurs et marchent vers le plus proche. Ils sont placés grâce au GPS (position) et à la boussole (direction et inclinaison du téléphone) : ce n'est pas de l'AR « collée au sol » comme ARKit/ARCore, les zombies peuvent glisser de quelques mètres quand le GPS bouge.
+- **Coopération.** L'hôte (`js/host.js`) simule les zombies 4 fois par seconde et envoie leur état aux autres téléphones 2 fois par seconde ; chaque téléphone interpole leur mouvement. Pas de tir entre joueurs.
+- **Tir et XP.** Bouton **FEU** (ou toucher l'écran). Tête ×2. Zombie 10 XP, coureur 15, brute 35, +5 pour un tir à la tête mortel. L'XP et le niveau sont gardés dans le téléphone (`localStorage`).
+- **Vagues.** 4 zombies à la vague 1, +2 par vague, coureurs dès la vague 3, brutes dès la vague 5. Victoire si vous tenez jusqu'à la fin du temps, défaite si tout le monde tombe en même temps (réapparition après 15 s sinon).
+- **Objets.** Munitions, trousse de soin, bouclier, cristal d'XP : lâchés par les zombies (35 %) ou posés au sol toutes les 25 s. On les ramasse en marchant dessus (5 m) ou en les visant à moins de 12 m puis **Ramasser**.
+- **Missions.** Tue 10 zombies → Ramasse 3 objets → 5 tirs à la tête mortels → Tue 25 zombies, avec bonus d'XP.
+- **Base.** « Poser ma base ici » (salon ou bouton Base en jeu) enregistre ta position GPS dans le téléphone. En mode zombies, à moins de 12 m de ta base : +3 PV/s et munitions toutes les 30 s. Elle apparaît dans la caméra (maison + faisceau) et sur la minimap.
+- **Sons et vibrations.** Grognements spatialisés (volume selon la distance, gauche/droite selon la direction), attaques, morts, ramassage, XP, niveau, mission, vague. Tous les sons sont synthétisés à la volée (Web Audio), sans fichier tiers : aucun droit d'auteur.
+- **Démo sans caméra :** `?demo=zombies` lance une vraie partie locale sur un décor peint (utile sur ordinateur).
+
+Réglages dans `js/config.js` : `MODES.zombie`, `ZOMBIE`, `ITEMS`, `MISSIONS`, `BASE`.
+
 ## Sécurité et bon sens
 
 - Jouez dans un endroit sûr : pas près d'une route, d'un escalier ou d'un plan d'eau. On regarde son écran, pas ses pieds.
@@ -243,3 +264,7 @@ Contenus tiers embarqués :
 
 - [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) (Apache 2.0), [PeerJS](https://github.com/peers/peerjs) (MIT) et [three.js](https://github.com/mrdoob/three.js) (MIT), dans `vendor/`.
 - Modèles 3D des armes : [Blaster Kit](https://kenney.nl/assets/blaster-kit) de Kenney, domaine public (CC0), dans `assets/models/`.
+- Modèle 3D du zombie : [Graveyard Kit](https://kenney.nl/assets/graveyard-kit) de Kenney, domaine public (CC0), dans `assets/models/zombie/` (voir `assets/models/CREDITS.md`).
+- Sons : générés par le code (`js/audio.js`), aucun fichier audio tiers.
+
+Jeu original : [Lensfire](https://github.com/MonsieurIpip/lensfire) © 2026 MonsieurIpip, licence MIT. Le mode zombies de ce fork est distribué sous la même licence.

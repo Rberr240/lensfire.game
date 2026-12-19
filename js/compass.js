@@ -2,6 +2,7 @@
 // depuis le nord. Sert à savoir quel joueur se trouve dans la direction visée.
 
 let heading = null;
+let pitch = 0;      // inclinaison de la caméra (degrés, + vers le ciel)
 let stamp = 0;
 let started = false;
 
@@ -14,6 +15,10 @@ function onOrientation(e) {
   else return;
   if (e.beta == null || e.gamma == null) return;
   const a = alpha * RAD, b = e.beta * RAD, g = e.gamma * RAD;
+  // Composante verticale de l'axe Z de l'appareil : la caméra arrière regarde
+  // vers -Z, donc son élévation vaut asin(-cos(b)·cos(g)).
+  const el = Math.asin(Math.max(-1, Math.min(1, -Math.cos(b) * Math.cos(g)))) / RAD;
+  pitch += (el - pitch) * 0.3;
   // Axe Z de l'appareil (sortant de l'écran) exprimé dans le repère est/nord/haut.
   const zx = Math.cos(a) * Math.sin(g) + Math.sin(a) * Math.sin(b) * Math.cos(g);
   const zy = Math.sin(a) * Math.sin(g) - Math.cos(a) * Math.sin(b) * Math.cos(g);
@@ -50,7 +55,12 @@ export function getHeading() {
   return heading !== null && (stamp === Infinity || Date.now() - stamp < 3000) ? heading : null;
 }
 
+// Inclinaison actuelle de la caméra en degrés (0 = horizon, + = vers le ciel).
+export function getPitch() {
+  return getHeading() === null ? 0 : pitch;
+}
+
 // Mode démo : cap fixe, sans capteur.
-export function fakeHeading(h) {
-  heading = h; stamp = Infinity;
+export function fakeHeading(h, p = 0) {
+  heading = h; pitch = p; stamp = Infinity;
 }

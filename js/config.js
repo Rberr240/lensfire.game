@@ -1,6 +1,6 @@
 // Réglages du jeu. Tout ce qui touche à l'équilibrage se trouve ici.
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 
 // Préfixe des identifiants PeerJS (évite les collisions avec d'autres applis).
 export const PEER_PREFIX = 'lensfire-v1-';
@@ -69,6 +69,74 @@ export const MODES = {
   br: { name: 'Battle royale', short: 'Battle royale', teams: false },
   ctf: { name: 'Capture du drapeau', short: 'Drapeau', teams: true },
   koth: { name: 'Roi de la colline', short: 'Colline', teams: true },
+  // Coopération contre des zombies virtuels affichés en réalité augmentée.
+  zombie: { name: 'Zombies · coopération', short: 'Zombies', teams: false, coop: true },
+};
+
+// Mode zombies. Les positions sont en mètres autour du point de départ de
+// l'hôte (GPS). Sans GPS, tous les joueurs sont considérés au même point.
+export const ZOMBIE = {
+  tickMs: 250,           // pas de simulation des zombies sur l'hôte
+  pushEvery: 2,          // l'état est envoyé tous les 2 pas (0,5 s)
+  maxAlive: 12,
+  firstWave: 4,          // zombies de la vague 1, +2 par vague
+  perWave: 2,
+  spawnGap: 1800,        // ms entre deux apparitions
+  wavePause: 9000,       // ms entre deux vagues
+  spawnMin: 14,          // m : distance d'apparition autour d'un joueur
+  spawnMax: 30,
+  attackRange: 2.5,      // m : distance d'attaque
+  attackEvery: 1400,     // ms entre deux coups
+  respawn: 15000,        // ms avant de revenir en jeu
+  corpseMs: 2200,        // durée de l'animation de mort
+  kinds: {
+    walker: { name: 'Zombie', hp: 40, speed: 0.75, dmg: 9, xp: 10, scale: 1, tint: null },
+    runner: { name: 'Coureur', hp: 28, speed: 1.35, dmg: 6, xp: 15, scale: 0.92, tint: [1.25, 0.55, 0.5] },
+    brute: { name: 'Brute', hp: 140, speed: 0.5, dmg: 18, xp: 35, scale: 1.45, tint: [0.65, 0.75, 1.2] },
+  },
+  hpPerWave: 6,          // PV ajoutés à chaque vague
+  headXp: 5,             // bonus d'XP pour un tir à la tête mortel
+};
+
+// Objets au sol.
+export const ITEMS = {
+  pickupRadius: 5,       // m : ramassage automatique en marchant dessus
+  aimPickup: 12,         // m : ramassage en visant l'objet + bouton « Ramasser »
+  dropChance: 0.35,      // probabilité qu'un zombie lâche un objet
+  groundEvery: 25000,    // ms entre deux objets posés au sol autour des joueurs
+  groundMin: 8, groundMax: 22,
+  life: 75000,           // ms avant disparition
+  max: 8,
+  kinds: {
+    ammo: { name: 'Munitions', color: [255, 194, 71], ammo: { rifle: 30, sniper: 3 } },
+    medkit: { name: 'Trousse de soin', color: [61, 220, 132], hp: 35 },
+    shield: { name: 'Bouclier', color: [74, 168, 255], shield: 25 },
+    xp: { name: 'Cristal d\'XP', color: [200, 110, 255], xp: 25 },
+  },
+};
+
+// Missions du mode zombies, enchaînées. n est compté depuis le début de la mission.
+export const MISSIONS = [
+  { kind: 'kill', n: 10, text: 'Tue 10 zombies', xp: 100 },
+  { kind: 'pick', n: 3, text: 'Ramasse 3 objets', xp: 60 },
+  { kind: 'head', n: 5, text: 'Tue 5 zombies d\'un tir à la tête', xp: 80 },
+  { kind: 'kill', n: 25, text: 'Tue 25 zombies', xp: 200 },
+];
+
+// Expérience : niveau L atteint à 50 × L × (L − 1) XP (100, 300, 600, 1000…).
+export const xpForLevel = (L) => 50 * L * (L - 1);
+export function levelOf(xp) {
+  let L = 1;
+  while (xpForLevel(L + 1) <= xp) L++;
+  return L;
+}
+
+// Base : point GPS posé par le joueur et gardé dans le téléphone.
+export const BASE = {
+  radius: 12,            // m : on est « à la base » en dessous de cette distance
+  healPerSec: 3,         // PV rendus par seconde à la base (mode zombies)
+  ammoEvery: 30000,      // ms entre deux recharges de munitions à la base
+  ammo: { rifle: 30, sniper: 3 },
 };
 
 export const TEAMS = [

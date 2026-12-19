@@ -1,12 +1,13 @@
 // Mode démo : affiche l'interface avec de faux joueurs, sans caméra ni réseau.
 // Utile pour les captures d'écran et pour retoucher l'interface sur ordinateur.
-//   ?demo=hud | scope | radar | lobby | end | ctf | koth | lobby-ctf | end-ctf
+//   ?demo=hud | scope | radar | lobby | end | ctf | koth | lobby-ctf | end-ctf | zombies
 
 import { buildBody } from './vision.js';
 import { css } from './color.js';
 import { fakeHeading } from './compass.js';
 import { RULES } from './config.js';
 import { offsetPos } from './host.js';
+import { localSession } from './net.js';
 
 const W = 1280, H = 720;
 
@@ -54,6 +55,7 @@ function paintScene(canvas, people) {
 }
 
 export function runDemo(mode, api) {
+  if (mode === 'zombies') { runZombieDemo(api); return; }
   const players = {
     host: { name: 'Antoine', color: [40, 85, 200], bottom: [43, 49, 64], host: true, hp: 72, shield: 25, alive: true, kills: 2, dmg: 214, heals: 1, place: 0 },
     p2: { name: 'Léa', color: [220, 40, 45], bottom: [43, 49, 64], hp: 100, shield: 50, alive: true, kills: 1, dmg: 130, heals: 2, place: 0 },
@@ -144,4 +146,28 @@ export function runDemo(mode, api) {
     document.getElementById('toast').classList.remove('on');
     if (scope) { api.switchWeapon(); setTimeout(() => { api.local.aiming = true; api.applyAim(); }, 250); }
   }, 200);
+}
+
+// Mode zombies : vraie partie locale (simulation de l'hôte), décor peint à la
+// place de la caméra, cap et position GPS fixes.
+function runZombieDemo(api) {
+  const c = { lat: 48.8462, lon: 2.3371 };
+  const s = localSession('Antoine', [40, 85, 200]);
+  s.onState = api.onState; s.onEvent = api.onEvent;
+  api.setSession(s);
+  api.me.name = 'Antoine';
+  fakeHeading(0, -4); api.setPos(c);
+  const bg = document.getElementById('demo-bg');
+  paintScene(bg, []);
+  bg.classList.remove('hidden'); document.getElementById('video').classList.add('hidden');
+  api.local.fakeBodies = [];
+  api.local.frame = { w: W, h: H };
+  s.game.setSettings({ mode: 'zombie', hide: 0, duration: 600 });
+  s.game.handle('host', { t: 'base', ...offsetPos(c, -6, 9) });
+  s.game.start(c);
+  s.game.handle('host', { t: 'pos', ...c });
+  // Démo plus rapide : une vague complète tout de suite, un objet au sol devant.
+  s.game.nextWave = 0;
+  setTimeout(() => { for (let i = 0; i < 5; i++) s.game.spawnZombie(Date.now()); s.game.spawnItem(1.5, 8, 'medkit'); }, 300);
+  window.__lensfireDemo = s; // pour les tests automatisés
 }

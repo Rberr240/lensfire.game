@@ -29,7 +29,9 @@ export function radarTargets(state, myId, myPos) {
 //   opts.heading : cap de la caméra (null = carte orientée nord)
 //   opts.scan    : fraction du scan restante (0 = pas de scan en cours)
 //   opts.marks   : repères supplémentaires [{ lat, lon, color, label }]
-export function drawMinimap(canvas, { state, myId, myPos, heading, scan = 0, now, marks = [] }) {
+//   opts.rel     : repères en mètres autour de moi, sans GPS nécessaire
+//                  [{ e, n, color, shape: 'dot' | 'square' | 'house' }] (mode zombies)
+export function drawMinimap(canvas, { state, myId, myPos, heading, scan = 0, now, marks = [], rel = [] }) {
   const size = canvas.clientWidth || 120;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   if (canvas.width !== Math.round(size * dpr)) { canvas.width = canvas.height = Math.round(size * dpr); }
@@ -82,6 +84,18 @@ export function drawMinimap(canvas, { state, myId, myPos, heading, scan = 0, now
     c.beginPath(); c.moveTo(x, y - 6); c.lineTo(x + 5, y); c.lineTo(x, y + 6); c.lineTo(x - 5, y); c.closePath(); c.fill(); c.stroke();
   }
 
+  // Repères relatifs (zombies, objets, bases)
+  for (const m of rel) {
+    const dist = Math.hypot(m.e, m.n);
+    const [x, y] = toXY((Math.atan2(m.e, m.n) / RAD + 360) % 360, dist);
+    c.fillStyle = m.color; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 1;
+    c.beginPath();
+    if (m.shape === 'square') c.rect(x - 3.5, y - 3.5, 7, 7);
+    else if (m.shape === 'house') { c.moveTo(x, y - 7); c.lineTo(x + 6, y - 1); c.lineTo(x + 4, y - 1); c.lineTo(x + 4, y + 5); c.lineTo(x - 4, y + 5); c.lineTo(x - 4, y - 1); c.lineTo(x - 6, y - 1); c.closePath(); }
+    else c.arc(x, y, m.big ? 4.5 : 3.5, 0, Math.PI * 2);
+    c.fill(); c.stroke();
+  }
+
   // Ennemis
   for (const t of radarTargets(state, myId, myPos)) {
     if (t.ally) {
@@ -126,7 +140,7 @@ export function drawMinimap(canvas, { state, myId, myPos, heading, scan = 0, now
   c.fillStyle = '#fff'; c.strokeStyle = 'rgba(0,0,0,.6)'; c.lineWidth = 1;
   c.beginPath(); c.moveTo(cx, cy - 7); c.lineTo(cx + 5, cy + 5); c.lineTo(cx, cy + 2.5); c.lineTo(cx - 5, cy + 5); c.closePath(); c.fill(); c.stroke();
 
-  if (!myPos) {
+  if (!myPos && !rel.length) {
     c.fillStyle = 'rgba(255,255,255,.7)'; c.font = '700 9px system-ui, sans-serif';
     c.fillText('SANS GPS', cx, cy + 20);
   }

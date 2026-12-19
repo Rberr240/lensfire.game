@@ -1,7 +1,10 @@
 // Petits effets sonores synthétisés (aucun fichier audio à charger).
+// Tous les sons sont générés à la volée par la Web Audio API : aucun
+// enregistrement tiers, donc aucun droit d'auteur à gérer.
 
 let ctx = null;
 let noiseBuf = null;
+let dest = null; // nœud de sortie du son en cours (volume / panoramique)
 
 export function unlockAudio() {
   try {
@@ -20,7 +23,25 @@ function noise(dur, freq, gain, type = 'lowpass') {
   const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq;
   const g = ctx.createGain(); const t = ctx.currentTime;
   g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  src.connect(f).connect(g).connect(ctx.destination); src.start(t, Math.random() * 0.5, dur);
+  src.connect(f).connect(g).connect(dest || ctx.destination); src.start(t, Math.random() * 0.5, dur);
+}
+
+// Grognement : dent de scie grave modulée, filtrée comme une voix (formant).
+function growl(f0, dur, gain, delay = 0) {
+  const t = ctx.currentTime + delay;
+  const o = ctx.createOscillator(); o.type = 'sawtooth';
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.linearRampToValueAtTime(f0 * 1.25, t + dur * 0.35);
+  o.frequency.linearRampToValueAtTime(f0 * 0.7, t + dur);
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 18 + Math.random() * 10;
+  const lg = ctx.createGain(); lg.gain.value = f0 * 0.18;
+  lfo.connect(lg).connect(o.frequency);
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 3;
+  f.frequency.setValueAtTime(420, t); f.frequency.linearRampToValueAtTime(780, t + dur * 0.4); f.frequency.linearRampToValueAtTime(350, t + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.08); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(f).connect(g).connect(dest || ctx.destination);
+  o.start(t); lfo.start(t); o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
 }
 
 function tone(f0, f1, dur, gain, type = 'sine', delay = 0) {
@@ -28,7 +49,7 @@ function tone(f0, f1, dur, gain, type = 'sine', delay = 0) {
   const g = ctx.createGain(); const t = ctx.currentTime + delay;
   o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
   g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + dur + 0.02);
+  o.connect(g).connect(dest || ctx.destination); o.start(t); o.stop(t + dur + 0.02);
 }
 
 const SOUNDS = {
@@ -49,11 +70,35 @@ const SOUNDS = {
   go() { tone(1320, 1320, 0.35, 0.25, 'square'); },
   win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.2, 0.25, 'triangle', i * 0.13)); },
   dead() { tone(300, 50, 0.9, 0.5, 'sawtooth'); },
+  // Mode zombies
+  groan() { growl(70 + Math.random() * 40, 0.9 + Math.random() * 0.6, 0.55); },
+  zattack() { growl(120, 0.35, 0.6); noise(0.15, 500, 0.5); },
+  zhit() { noise(0.08, 900, 0.45); tone(260, 120, 0.07, 0.25, 'triangle'); },
+  zdie() { growl(90, 0.7, 0.5); noise(0.3, 400, 0.4); tone(180, 40, 0.5, 0.3, 'sawtooth', 0.1); },
+  pickup() { tone(660, 990, 0.09, 0.22, 'triangle'); tone(990, 1320, 0.1, 0.2, 'triangle', 0.08); },
+  xp() { tone(1500, 2100, 0.06, 0.12, 'sine'); },
+  levelup() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, f * 1.01, 0.18, 0.22, 'square', i * 0.09)); },
+  mission() { [784, 988, 1175, 1568].forEach((f, i) => tone(f, f, 0.22, 0.22, 'triangle', i * 0.12)); tone(1568, 1568, 0.5, 0.18, 'sine', 0.5); },
+  wave() { growl(60, 1.4, 0.6); tone(220, 110, 1.2, 0.25, 'sawtooth', 0.2); },
+  base() { tone(392, 392, 0.12, 0.2, 'sine'); tone(587, 587, 0.2, 0.2, 'sine', 0.12); },
 };
 
-export function play(name) {
+// opts.vol : volume (0 à 1), opts.pan : panoramique (-1 gauche, +1 droite).
+export function play(name, opts = null) {
   if (!ctx || ctx.state !== 'running') return;
-  try { SOUNDS[name]?.(); } catch { /* ignore */ }
+  try {
+    if (opts) {
+      const g = ctx.createGain(); g.gain.value = Math.max(0, Math.min(1, opts.vol ?? 1));
+      let node = g;
+      if (opts.pan && ctx.createStereoPanner) {
+        const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, opts.pan));
+        g.connect(p); p.connect(ctx.destination);
+      } else g.connect(ctx.destination);
+      dest = node;
+    }
+    SOUNDS[name]?.();
+  } catch { /* ignore */ }
+  dest = null;
 }
 
 export function buzz(pattern) {
