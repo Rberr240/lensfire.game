@@ -73,6 +73,23 @@ export const MODES = {
   zombie: { name: 'Zombies · coopération', short: 'Zombies', teams: false, coop: true },
 };
 
+// =====================================================================
+// ÉQUILIBRAGE DU MODE ZOMBIES : tout ce qui se règle après un test dehors
+// est regroupé ici (ZOMBIE, DIFFICULTY, ITEMS, MISSIONS, BASE, GPS_FILTER).
+// =====================================================================
+
+// Difficulté choisie par l'hôte dans le salon (multiplicateurs).
+//   hp : PV des zombies · speed : vitesse · dmg : dégâts · count : zombies par vague
+export const DIFFICULTY = {
+  easy: { name: 'Facile', hp: 0.7, speed: 0.75, dmg: 0.6, count: 0.75 },
+  normal: { name: 'Normal', hp: 1, speed: 1, dmg: 1, count: 1 },
+  hard: { name: 'Difficile', hp: 1.4, speed: 1.25, dmg: 1.4, count: 1.4 },
+};
+
+// Positions GPS trop imprécises ignorées (m). Dehors, la précision habituelle
+// est de 3 à 15 m ; à l'intérieur, souvent plus de 50 m.
+export const GPS_FILTER = { maxAccuracy: 45 };
+
 // Mode zombies. Les positions sont en mètres autour du point de départ de
 // l'hôte (GPS). Sans GPS, tous les joueurs sont considérés au même point.
 export const ZOMBIE = {

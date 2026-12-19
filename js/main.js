@@ -1,6 +1,6 @@
 // Lensfire : interface, boucle de jeu et HUD.
 
-import { WEAPONS, WEAPON_ORDER, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, levelOf, xpForLevel } from './config.js';
+import { WEAPONS, WEAPON_ORDER, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, levelOf, xpForLevel, DIFFICULTY, GPS_FILTER } from './config.js';
 import { PALETTE, css, colorDist, matchPlayer } from './color.js';
 import { unlockAudio, play, buzz } from './audio.js';
 import { initVision, visionReady, detect, hitTest, scanOutfit, voteIdentity } from './vision.js';
@@ -50,6 +50,7 @@ let state = null;       // dernier état reçu de l'hôte
 let training = false;
 let stream = null;
 let myPos = null;
+let myAccuracy = null;   // précision du dernier point GPS (m)
 let geoWatch = null;
 let wakeLock = null;
 let quitArmed = 0;
@@ -77,7 +78,7 @@ const teamName = (t) => `Équipe ${TEAMS[t ? 1 : 0].fem}`;
 const isAlly = (pid) => teamMode() && pid !== myId() && state.players[pid]?.team === myPlayer()?.team;
 
 // ---------- Écrans ----------
-const SCREENS = ['home', 'howto', 'lobby', 'scan', 'loading', 'end'];
+const SCREENS = ['home', 'howto', 'test', 'lobby', 'scan', 'loading', 'end'];
 function show(name) {
   for (const s of SCREENS) $('screen-' + s).classList.toggle('hidden', s !== name);
 }
@@ -307,6 +308,88 @@ function renderProfile() {
 renderProfile();
 
 $('btn-howto').onclick = () => show('howto');
+
+// ---------- Guide du test dehors ----------
+const TESTS = [
+  { k: 'solo', t: 'Zombies solo, chacun 2 min', d: 'Les zombies restent à peu près à leur place quand tu tournes sur toi ? Ils marchent vers toi ? Le bouton FEU les touche ?' },
+  { k: 'coop', t: 'Zombies en coopération à 2–4', d: 'Créer une partie, mode « Zombies · coopération ». Tout le monde voit les zombies au même endroit (montrez-vous un zombie du doigt) ?' },
+  { k: 'kill', t: 'Tuer des zombies, gagner de l\'XP', d: 'Tête ×2, barre d\'XP qui avance, mission « Tue 10 zombies » qui progresse, niveau gagné.' },
+  { k: 'item', t: 'Ramasser un objet en marchant', d: 'Marche jusqu\'au faisceau lumineux : ramassé à moins de 5 m ? Sinon, le bouton « Ramasser » en le visant.' },
+  { k: 'base', t: 'Poser sa base, revenir s\'y soigner', d: 'Pose ta base, éloigne-toi de 30 m, reviens : « Tu es à ta base » et les PV remontent ?' },
+  { k: 'chat', t: 'Chat écrit et vocal', d: 'Messages rapides en jeu, puis « Activer ma voix » avec écouteurs : on s\'entend ? Couper le micro marche ?' },
+  { k: 'sound', t: 'Sons et vibrations', d: 'Grognements à gauche / à droite selon la position du zombie, vibration quand un zombie frappe (Android).' },
+  { k: 'diff', t: 'Difficulté', d: 'Trop dur ou trop facile ? Essayez Facile / Difficile dans le salon et notez votre avis.' },
+  { k: 'br', t: 'Battle royale 5 min (non-régression)', d: 'Le mode d\'origine marche toujours (détection des corps, tirs entre joueurs).' },
+  { k: 'battery', t: 'Batterie après 15 min', d: 'Notez le pourcentage perdu et si le téléphone chauffe.' },
+];
+const testState = Object.assign({ done: {}, notes: '' }, store.get('test', {}));
+let diagResults = [];
+
+function renderTests() {
+  $('test-list').innerHTML = TESTS.map((x) => `<li><label><input type="checkbox" data-k="${x.k}" ${testState.done[x.k] ? 'checked' : ''}><span><b>${esc(x.t)}</b><small>${esc(x.d)}</small></span></label></li>`).join('');
+  $('test-list').querySelectorAll('input').forEach((i) => { i.onchange = () => { testState.done[i.dataset.k] = i.checked; store.set('test', testState); }; });
+  $('test-notes').value = testState.notes;
+}
+$('test-notes').oninput = () => { testState.notes = $('test-notes').value.slice(0, 2000); store.set('test', testState); };
+$('btn-test').onclick = () => { renderTests(); show('test'); };
+document.querySelector('#screen-test .back').onclick = () => show('home');
+$('btn-test-reset').onclick = () => { testState.done = {}; store.set('test', testState); renderTests(); };
+
+// Vérifie ce dont le jeu a besoin : HTTPS, caméra, GPS, boussole, 3D, micro, vibration.
+$('btn-diag').onclick = async () => {
+  unlockAudio(); initCompass();
+  const btn = $('btn-diag'); btn.disabled = true; btn.textContent = 'Vérification…';
+  const out = [];
+  const add = (ok, name, info, tip) => { out.push({ ok, name, info, tip }); renderDiag(out); };
+  add(window.isSecureContext, 'Page sécurisée (HTTPS)', location.protocol, 'Ouvre le lien en https://');
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    const t = st.getVideoTracks()[0], set = t.getSettings();
+    add(true, 'Caméra arrière', `${set.width || '?'}×${set.height || '?'}`);
+    st.getTracks().forEach((x) => x.stop());
+  } catch { add(false, 'Caméra arrière', 'refusée ou absente', 'Autorise la caméra pour ce site dans les réglages du navigateur.'); }
+  const pos = await new Promise((res) => {
+    if (!navigator.geolocation) return res(null);
+    navigator.geolocation.getCurrentPosition((p) => res(p.coords), () => res(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+  });
+  if (!pos) add(false, 'GPS', 'pas de position', 'Active la localisation (précise) et autorise-la pour ce site. Dehors, attends 30 s.');
+  else add(pos.accuracy <= GPS_FILTER.maxAccuracy, 'GPS', `précision ${Math.round(pos.accuracy)} m`, pos.accuracy > GPS_FILTER.maxAccuracy ? 'Trop imprécis : va dehors, loin des bâtiments, et réessaie.' : '');
+  await new Promise((r) => setTimeout(r, 2500));
+  const h = getHeading();
+  add(h !== null, 'Boussole', h !== null ? `cap ${Math.round(h)}°` : 'pas de cap', 'iPhone : touche « Autoriser » quand Safari demande l\'accès au mouvement. Sinon, réglages > Safari > Mouvement et orientation. Fais un 8 avec le téléphone pour la calibrer.');
+  let gl = false; try { gl = !!document.createElement('canvas').getContext('webgl2') || !!document.createElement('canvas').getContext('webgl'); } catch { /* ignore */ }
+  add(gl, '3D (WebGL)', gl ? 'ok' : 'absente', 'Mets à jour le navigateur.');
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+    st.getTracks().forEach((x) => x.stop());
+    add(true, 'Micro (chat vocal)', 'ok');
+  } catch { add(false, 'Micro (chat vocal)', 'refusé', 'Seulement utile pour le vocal : autorise le micro pour ce site.'); }
+  add('vibrate' in navigator, 'Vibrations', 'vibrate' in navigator ? 'ok' : 'non gérées', 'Normal sur iPhone : Safari ne permet pas les vibrations.');
+  play('pickup'); buzz(60);
+  diagResults = out;
+  btn.disabled = false; btn.textContent = 'Vérifier à nouveau';
+};
+
+function renderDiag(list) {
+  $('diag-list').innerHTML = list.map((d) => `<li><span>${d.ok ? '✅' : '❌'}</span><span><b>${esc(d.name)}</b> · ${esc(d.info)}</span>${!d.ok && d.tip ? `<small>${esc(d.tip)}</small>` : ''}</li>`).join('');
+}
+
+$('btn-report').onclick = async () => {
+  const L = levelOf(profile.xp);
+  const lines = [
+    `Rapport de test Lensfire v${VERSION} · ${new Date().toLocaleString('fr-FR')}`,
+    `Appareil : ${navigator.userAgent}`,
+    '', 'Téléphone :',
+    ...(diagResults.length ? diagResults.map((d) => `- ${d.ok ? 'OK' : 'PROBLÈME'} ${d.name} : ${d.info}`) : ['- (vérification non lancée)']),
+    '', 'Tests :',
+    ...TESTS.map((x) => `- [${testState.done[x.k] ? 'x' : ' '}] ${x.t}`),
+    '', `Profil : niveau ${L}, ${profile.xp} XP, ${profile.zk} zombies, record vague ${profile.best}, ${profile.games} parties`,
+    '', 'Remarques :', testState.notes || '(aucune)',
+  ];
+  const text = lines.join('\n');
+  try { await navigator.clipboard.writeText(text); $('report-msg').textContent = 'Rapport copié : colle-le dans un message.'; }
+  catch { $('report-msg').textContent = 'Copie impossible : sélectionne le texte ci-dessous.'; $('test-notes').value = text; }
+};
 document.querySelector('#screen-howto .back').onclick = () => show('home');
 $('in-code').addEventListener('input', (e) => { e.target.value = normCode(e.target.value); });
 
@@ -381,13 +464,15 @@ function renderLobby() {
     $('btn-start').textContent = ids.length < need ? 'En attente d\'autres joueurs…' : `Lancer la partie · ${ids.length} joueur${ids.length > 1 ? 's' : ''}`;
   } else {
     $('lobby-wait').textContent = coopMode()
-      ? `En attente de l'hôte… Zombies en coopération, ${Math.round(st.duration / 60)} min, ${st.hp} PV.`
+      ? `En attente de l'hôte… Zombies en coopération (${DIFFICULTY[st.diff]?.name ?? 'Normal'}), ${Math.round(st.duration / 60)} min, ${st.hp} PV.`
       : teamMode()
       ? `En attente de l'hôte… ${MODES[st.mode].name}, ${Math.round(st.duration / 60)} min, ${st.hp} PV.`
       : `En attente de l'hôte… Partie de ${Math.round(st.duration / 60)} min, ${st.hp} PV, zone ${st.zone ? st.zone + ' m' : 'désactivée'}.`;
   }
   if (session.isHost && $('set-mode').value !== st.mode) $('set-mode').value = st.mode;
   $('field-zone').classList.toggle('hidden', teamMode() || coopMode());
+  $('field-diff').classList.toggle('hidden', !coopMode());
+  if (session.isHost && st.diff && $('set-diff').value !== st.diff) $('set-diff').value = st.diff;
   // Si l'hôte a enregistré ma tenue (scannée par un autre joueur), je la garde.
   const mine = state.players[myId()];
   if (mine && (mine.color.join() !== me.color.join() || String(mine.bottom) !== String(me.bottom))) {
@@ -477,6 +562,7 @@ for (const [id, key] of [['set-duration', 'duration'], ['set-zone', 'zone'], ['s
   $(id).onchange = () => session?.game?.setSettings({ [key]: +$(id).value });
 }
 $('set-mode').onchange = () => session?.game?.setSettings({ mode: $('set-mode').value });
+$('set-diff').onchange = () => session?.game?.setSettings({ diff: $('set-diff').value });
 
 function getPosition(timeout = 8000) {
   return new Promise((resolve) => {
@@ -493,7 +579,7 @@ $('btn-start').onclick = async () => {
   if (!session?.isHost) return;
   unlockAudio();
   const g = session.game;
-  g.setSettings({ mode: $('set-mode').value, duration: +$('set-duration').value, zone: +$('set-zone').value, hp: +$('set-hp').value, hide: +$('set-hide').value });
+  g.setSettings({ mode: $('set-mode').value, diff: $('set-diff').value, duration: +$('set-duration').value, zone: +$('set-zone').value, hp: +$('set-hp').value, hide: +$('set-hide').value });
   const team = isTeamMode(g.s) || isCoop(g.s);
   let center = null;
   if (team || g.s.settings.zone > 0) {
@@ -767,9 +853,20 @@ async function startGame() {
 
   if (session && navigator.geolocation && geoWatch === null && !local.fakeBodies) {
     geoWatch = navigator.geolocation.watchPosition(
-      (p) => { myPos = { lat: p.coords.latitude, lon: p.coords.longitude }; },
+      (p) => {
+        // Point trop imprécis (intérieur, immeubles) : ignoré si on a déjà mieux.
+        myAccuracy = p.coords.accuracy;
+        if (myPos && p.coords.accuracy > GPS_FILTER.maxAccuracy) return;
+        myPos = { lat: p.coords.latitude, lon: p.coords.longitude };
+      },
       () => {}, { enableHighAccuracy: true, maximumAge: 2000 },
     );
+  }
+  if (coop && !local.fakeBodies) {
+    // Sans boussole, les zombies ne peuvent pas suivre les mouvements du téléphone.
+    setTimeout(() => {
+      if (local.inGame && coopMode() && getHeading() === null) toast('Boussole indisponible : autorise « Mouvement et orientation » dans le navigateur, puis recharge.', 5000);
+    }, 4000);
   }
   if (local.fakeBodies) return; // mode démo : pas de caméra
   try {

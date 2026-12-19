@@ -444,3 +444,20 @@ body.dead #btn-fire { display: none; }
 .quick-chat { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .quick-chat button { font: inherit; font-size: .76rem; font-weight: 700; color: #fff; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .2); border-radius: 999px; padding: 5px 11px; cursor: pointer; }
 .chat-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .7); vertical-align: 0; }
+
+/* ---------- Guide du test dehors ---------- */
+.diag, .checklist { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: .86rem; }
+.diag li { display: grid; grid-template-columns: 22px 1fr; gap: 6px; color: #c9ced9; }
+.diag li b { color: var(--text); }
+.diag li small { grid-column: 2; color: var(--muted); }
+.checklist label { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; color: #c9ced9; cursor: pointer; }
+.checklist input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); }
+.checklist b { color: var(--text); }
+.checklist small { display: block; color: var(--muted); }
+#test-notes { width: 100%; font: inherit; font-size: .88rem; color: #fff; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .18); border-radius: 10px; padding: 8px 10px; margin: 6px 0; resize: vertical; }
+
+/* Écrans de texte long (Comment jouer, Test dehors) : la carte défile au lieu
+   de dépasser de l'écran en paysage sur téléphone. */
+#screen-howto .card, #screen-test .card { max-height: calc(100vh - 32px - var(--safe-t) - var(--safe-b)); max-height: calc(100dvh - 32px - var(--safe-t) - var(--safe-b)); }
+.checklist input[type="checkbox"] { -webkit-appearance: auto; appearance: auto; width: 18px; height: 18px; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; flex: none; }
+#test-notes { min-height: 64px; }

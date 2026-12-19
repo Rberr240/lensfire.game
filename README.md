@@ -249,7 +249,16 @@ Choisis **Zombies · coopération** dans le salon (l'hôte peut lancer seul), ou
 - **Chat écrit et vocal (tous les modes).** Discussion dans le salon, et en jeu via le bouton bulle (messages libres ou rapides : « À l'aide ! », « Zombies ici ! »…). « Activer ma voix » (salon) ou le bouton micro (en jeu) partage ton micro avec tout le salon par WebRTC (PeerJS, appels directs entre téléphones) ; un second appui coupe ton micro. On entend les autres sans activer son micro. Utilisez des écouteurs pour éviter l'écho. Pas de vocal en solo.
 - **Démo sans caméra :** `?demo=zombies` lance une vraie partie locale sur un décor peint (utile sur ordinateur).
 
-Réglages dans `js/config.js` : `MODES.zombie`, `ZOMBIE`, `ITEMS`, `MISSIONS`, `BASE`.
+Réglages dans `js/config.js`, section « ÉQUILIBRAGE DU MODE ZOMBIES » : `ZOMBIE`, `DIFFICULTY` (Facile / Normal / Difficile, choisi par l'hôte dans le salon), `ITEMS`, `MISSIONS`, `BASE`, `GPS_FILTER` (points GPS trop imprécis ignorés).
+
+### Préparer un test dehors
+
+Sur l'accueil, **Test dehors** ouvre un guide :
+
+1. **Vérifier mon téléphone** : HTTPS, caméra arrière, précision GPS, boussole, 3D, micro, vibrations, avec la solution en cas de problème.
+2. **Avant de sortir** : batterie, écouteurs, lieu dégagé, même réseau.
+3. **Liste de 10 tests** à cocher (zombies solo, coopération, XP, objets, base, chat/voix, sons, difficulté, battle royale, batterie) et une zone de remarques, gardées dans le téléphone.
+4. **Copier le rapport** : résultats + appareil + remarques, à coller dans un message.
 
 ## Sécurité et bon sens
 

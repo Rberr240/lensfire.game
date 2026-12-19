@@ -152,6 +152,7 @@
         <button id="btn-zombie-solo" class="link"><svg viewBox="0 0 24 24"><use href="#i-skull"/></svg>Zombies solo</button>
         <button id="btn-training" class="link"><svg viewBox="0 0 24 24"><use href="#i-target"/></svg>Entraînement solo</button>
         <button id="btn-howto" class="link">Comment jouer</button>
+        <button id="btn-test" class="link">Test dehors</button>
       </footer>
     </div>
   </section>
@@ -178,6 +179,38 @@
         </ol>
         <p class="note">Jouez dans un endroit sûr et bien éclairé, loin des routes. Prévenez les gens autour de vous.</p>
         <button class="btn primary back">Compris</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Guide du test dehors -->
+  <section id="screen-test" class="screen hidden">
+    <div class="shell">
+      <div class="card scroll">
+        <h2>Test dehors à 2–4</h2>
+        <p class="note">Chaque joueur vérifie son téléphone, puis vous suivez la liste dans l'ordre. Cochez au fur et à mesure : c'est gardé dans le téléphone. À la fin, « Copier le rapport » et envoie-le pour corriger ce qui ne va pas.</p>
+
+        <h3>1. Mon téléphone</h3>
+        <button id="btn-diag" class="btn primary">Vérifier mon téléphone</button>
+        <ul id="diag-list" class="diag"></ul>
+
+        <h3>2. Avant de sortir</h3>
+        <ul class="steps">
+          <li>Batterie chargée (caméra + GPS + vocal consomment beaucoup), écouteurs pour le vocal.</li>
+          <li>Un grand espace dégagé (parc, terrain), loin des routes, de jour. Évitez les bâtiments hauts : ils faussent le GPS.</li>
+          <li>Même Wi-Fi ou 4G/5G : en 4G, certains téléphones peuvent ne pas se connecter entre eux (voir README).</li>
+          <li>Tout le monde ouvre le même lien de test, et touche « Open the page » si la page le demande.</li>
+        </ul>
+
+        <h3>3. Les tests</h3>
+        <ul id="test-list" class="checklist"></ul>
+        <textarea id="test-notes" rows="3" placeholder="Remarques (ce qui bug, ce qui est trop dur ou trop facile…)"></textarea>
+        <div class="row">
+          <button id="btn-report" class="btn primary">Copier le rapport</button>
+          <button id="btn-test-reset" class="btn">Tout décocher</button>
+        </div>
+        <p id="report-msg" class="note"></p>
+        <button class="btn back">Retour</button>
       </div>
     </div>
   </section>
@@ -241,6 +274,13 @@
                 <option value="ctf">Capture du drapeau · 2 équipes</option>
                 <option value="koth">Roi de la colline · 2 équipes</option>
                 <option value="zombie">Zombies · coopération</option>
+              </select>
+            </label>
+            <label class="field hidden" id="field-diff"><span>Difficulté</span>
+              <select id="set-diff">
+                <option value="easy">Facile</option>
+                <option value="normal" selected>Normal</option>
+                <option value="hard">Difficile</option>
               </select>
             </label>
             <label class="field"><span>Durée</span>
