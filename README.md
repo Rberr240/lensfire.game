@@ -247,6 +247,7 @@ Choisis **Zombies · coopération** dans le salon (l'hôte peut lancer seul), ou
 - **Base.** « Poser ma base ici » (salon ou bouton Base en jeu) enregistre ta position GPS dans le téléphone. En mode zombies, à moins de 12 m de ta base : +3 PV/s et munitions toutes les 30 s. Elle apparaît dans la caméra (maison + faisceau) et sur la minimap.
 - **Sons et vibrations.** Grognements spatialisés (volume selon la distance, gauche/droite selon la direction), attaques, morts, ramassage, XP, niveau, mission, vague. Tous les sons sont synthétisés à la volée (Web Audio), sans fichier tiers : aucun droit d'auteur.
 - **Chat écrit et vocal (tous les modes).** Discussion dans le salon, et en jeu via le bouton bulle (messages libres ou rapides : « À l'aide ! », « Zombies ici ! »…). « Activer ma voix » (salon) ou le bouton micro (en jeu) partage ton micro avec tout le salon par WebRTC (PeerJS, appels directs entre téléphones) ; un second appui coupe ton micro. On entend les autres sans activer son micro. Utilisez des écouteurs pour éviter l'écho. Pas de vocal en solo.
+- **Histoire.** Un virus s'est répandu au Maroc. Au premier lancement du mode zombies, un court prologue (« Jour zéro ») s'affiche avec un son. Une **mission secrète** est cachée dans chaque partie : survivre jusqu'à la vague 3 sans être éliminé et sans retourner à sa base après l'avoir quittée. Elle débloque le **chapitre 1** (« La fréquence 7 »), lisible en fin de partie puis à tout moment depuis **Histoire** sur l'accueil. Textes et illustrations (SVG) dans `js/story.js`, progression gardée dans le téléphone.
 - **Démo sans caméra :** `?demo=zombies` lance une vraie partie locale sur un décor peint (utile sur ordinateur).
 
 Réglages dans `js/config.js`, section « ÉQUILIBRAGE DU MODE ZOMBIES » : `ZOMBIE`, `DIFFICULTY` (Facile / Normal / Difficile, choisi par l'hôte dans le salon), `ITEMS`, `MISSIONS`, `BASE`, `GPS_FILTER` (points GPS trop imprécis ignorés).
@@ -257,7 +258,7 @@ Sur l'accueil, **Test dehors** ouvre un guide :
 
 1. **Vérifier mon téléphone** : HTTPS, caméra arrière, précision GPS, boussole, 3D, micro, vibrations, avec la solution en cas de problème.
 2. **Avant de sortir** : batterie, écouteurs, lieu dégagé, même réseau.
-3. **Liste de 10 tests** à cocher (zombies solo, coopération, XP, objets, base, chat/voix, sons, difficulté, battle royale, batterie) et une zone de remarques, gardées dans le téléphone.
+3. **Liste de 11 tests** à cocher (zombies solo, coopération, XP, objets, base, histoire, chat/voix, sons, difficulté, battle royale, batterie) et une zone de remarques, gardées dans le téléphone.
 4. **Copier le rapport** : résultats + appareil + remarques, à coller dans un message.
 
 ## Sécurité et bon sens

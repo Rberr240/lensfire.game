@@ -151,6 +151,7 @@
       <footer class="links">
         <button id="btn-zombie-solo" class="link"><svg viewBox="0 0 24 24"><use href="#i-skull"/></svg>Zombies solo</button>
         <button id="btn-training" class="link"><svg viewBox="0 0 24 24"><use href="#i-target"/></svg>Entraînement solo</button>
+        <button id="btn-story" class="link">Histoire</button>
         <button id="btn-howto" class="link">Comment jouer</button>
         <button id="btn-test" class="link">Test dehors</button>
       </footer>
@@ -172,6 +173,7 @@
           <li><b>Trois modes.</b> Battle royale (le dernier en vie gagne), Capture du drapeau et Roi de la colline. Dans les deux derniers, on joue en deux équipes et on réapparaît 10 s après avoir été éliminé. Les drapeaux et la colline sont des points GPS posés dans le salon.</li>
           <li><b>Mode zombies.</b> En coopération (ou seul avec « Zombies solo »), des zombies virtuels apparaissent autour de vous dans la caméra et marchent vers le joueur le plus proche. Le bouton FEU tire, la tête compte double. Chaque zombie tué donne de l'XP, gardée dans le téléphone (niveaux). Des vagues de plus en plus grosses arrivent ; survivez jusqu'à la fin du temps.</li>
           <li><b>Objets et missions.</b> Munitions, trousses de soin, boucliers et cristaux d'XP tombent des zombies ou apparaissent au sol : marche dessus, ou vise-les à moins de 12 m et touche « Ramasser ». Une mission (par exemple « Tue 10 zombies ») s'affiche en haut et rapporte un bonus d'XP.</li>
+          <li><b>Histoire.</b> Un virus s'est répandu au Maroc. Des missions secrètes, cachées dans le mode zombies, débloquent les chapitres de l'histoire. Ils restent lisibles depuis l'accueil (« Histoire »).</li>
           <li><b>Ta base.</b> Dans le salon ou en jeu, pose ta base à l'endroit où tu es : le téléphone la garde en mémoire d'une partie à l'autre. En mode zombies, rester à moins de 12 m de ta base soigne et recharge les munitions.</li>
           <li><b>Chat et voix.</b> Dans le salon et en jeu (bouton bulle), écris aux autres joueurs ou envoie un message rapide. « Activer ma voix » (salon) ou le bouton micro (en jeu) partage ton micro avec tout le salon ; un second appui coupe ton micro. On entend les autres même sans activer son propre micro. Utilisez des écouteurs pour éviter l'écho.</li>
           <li><b>Radar.</b> Le bouton Radar montre les ennemis pendant 8 s sur la minimap et au-dessus de leur position dans la caméra. Une charge au départ, une de plus par élimination et à chaque ravitaillement. Les joueurs repérés sont prévenus.</li>
@@ -179,6 +181,18 @@
         </ol>
         <p class="note">Jouez dans un endroit sûr et bien éclairé, loin des routes. Prévenez les gens autour de vous.</p>
         <button class="btn primary back">Compris</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Histoire du mode zombies -->
+  <section id="screen-story" class="screen hidden">
+    <div class="shell">
+      <div class="card scroll">
+        <h2>Histoire</h2>
+        <p class="note">Un virus s'est répandu au Maroc. Les missions secrètes du mode zombies débloquent l'histoire, chapitre par chapitre, jusqu'à l'antidote.</p>
+        <ul id="story-list" class="story-list"></ul>
+        <button class="btn back">Retour</button>
       </div>
     </div>
   </section>
@@ -355,12 +369,21 @@
       <div class="card scroll">
         <ol id="end-ranking" class="list ranking"></ol>
         <div class="row">
+          <button id="btn-end-story" class="btn primary hidden">Lire le chapitre débloqué</button>
           <button id="btn-again" class="btn primary">Retour au salon</button>
           <button id="btn-end-quit" class="btn">Quitter</button>
         </div>
       </div>
     </div>
   </section>
+
+  <!-- Lecture d'un texte de l'histoire (intro, chapitres), par-dessus tout le reste -->
+  <div id="story-overlay" class="hidden" role="dialog" aria-modal="true">
+    <div class="card scroll story">
+      <div id="story-body"></div>
+      <button id="story-close" class="btn primary">Continuer</button>
+    </div>
+  </div>
 
   <!-- Demande de tourner le téléphone -->
   <div id="rotate-hint">

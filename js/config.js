@@ -1,6 +1,6 @@
 // Réglages du jeu. Tout ce qui touche à l'équilibrage se trouve ici.
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 
 // Préfixe des identifiants PeerJS (évite les collisions avec d'autres applis).
 export const PEER_PREFIX = 'lensfire-v1-';
@@ -173,3 +173,7 @@ export const OBJ = {
 
 // Seuil de ressemblance des couleurs (0 = identique, 1+ = très différent).
 export const COLOR_MATCH_MAX = 0.45;
+
+// Histoire : la mission secrète est réussie en atteignant cette vague
+// sans être éliminé ni retourner à sa base après l'avoir quittée.
+export const STORY = { secretWave: 3 };

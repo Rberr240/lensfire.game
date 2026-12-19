@@ -81,6 +81,13 @@ const SOUNDS = {
   mission() { [784, 988, 1175, 1568].forEach((f, i) => tone(f, f, 0.22, 0.22, 'triangle', i * 0.12)); tone(1568, 1568, 0.5, 0.18, 'sine', 0.5); },
   wave() { growl(60, 1.4, 0.6); tone(220, 110, 1.2, 0.25, 'sawtooth', 0.2); },
   base() { tone(392, 392, 0.12, 0.2, 'sine'); tone(587, 587, 0.2, 0.2, 'sine', 0.12); },
+  // Histoire : bourdon grave, battements de cœur et grésillement radio.
+  story() {
+    tone(55, 52, 3.2, 0.3, 'sawtooth'); tone(82, 80, 3.2, 0.18, 'triangle');
+    [0.3, 0.55, 1.3, 1.55, 2.3, 2.55].forEach((d, i) => tone(i % 2 ? 50 : 60, 35, 0.16, 0.45, 'sine', d));
+    noise(1.2, 2400, 0.12, 'bandpass'); growl(65, 1.6, 0.25, 1.4);
+  },
+  secret() { noise(0.4, 2400, 0.15, 'bandpass'); [440, 554, 659, 880].forEach((f, i) => tone(f, f, 0.3, 0.2, 'sine', 0.3 + i * 0.16)); },
 };
 
 // opts.vol : volume (0 à 1), opts.pan : panoramique (-1 gauche, +1 droite).

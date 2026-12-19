@@ -458,6 +458,21 @@ body.dead #btn-fire { display: none; }
 
 /* Écrans de texte long (Comment jouer, Test dehors) : la carte défile au lieu
    de dépasser de l'écran en paysage sur téléphone. */
-#screen-howto .card, #screen-test .card { max-height: calc(100vh - 32px - var(--safe-t) - var(--safe-b)); max-height: calc(100dvh - 32px - var(--safe-t) - var(--safe-b)); }
+#screen-howto .card, #screen-test .card, #screen-story .card { max-height: calc(100vh - 32px - var(--safe-t) - var(--safe-b)); max-height: calc(100dvh - 32px - var(--safe-t) - var(--safe-b)); }
 .checklist input[type="checkbox"] { -webkit-appearance: auto; appearance: auto; width: 18px; height: 18px; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; flex: none; }
 #test-notes { min-height: 64px; }
+
+/* ---------- Histoire ---------- */
+#story-overlay { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: calc(16px + var(--safe-t)) 16px calc(16px + var(--safe-b)); background: rgba(5, 4, 4, .9); }
+#story-overlay.hidden { display: none; }
+#story-overlay .card { width: min(560px, 100%); max-height: calc(100vh - 32px - var(--safe-t) - var(--safe-b)); max-height: calc(100dvh - 32px - var(--safe-t) - var(--safe-b)); animation: story-in .5s ease-out; }
+#story-body .label { color: #e2553a; letter-spacing: .12em; text-transform: uppercase; font-size: .72rem; font-weight: 800; }
+#story-body h2 { margin: 2px 0 10px; }
+#story-body p { line-height: 1.5; margin: 0 0 10px; color: #e8e2dc; }
+#story-body .story-next { color: #e2553a; font-weight: 700; font-style: italic; }
+.story-art { display: block; width: 100%; height: auto; border-radius: 10px; margin: 0 0 12px; }
+@keyframes story-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.story-list { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; }
+.story-list button { width: 100%; text-align: left; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .05); color: inherit; font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+.story-list button small { opacity: .75; font-size: .82rem; }
+.story-list button:disabled { cursor: default; opacity: .6; }

@@ -10,6 +10,7 @@ import { initCompass, getHeading, getPitch } from './compass.js';
 import { createZombieView } from './zombies3d.js';
 import { attachVoice, detachVoice, startMic, setMuted, syncVoice, resumeAudio, status as voiceStatus } from './voice.js';
 import { createWeaponView } from './weapon3d.js';
+import { story, INTRO, CHAPTERS, storyHtml } from './story.js';
 import { drawMinimap, drawRadarMarkers } from './radar.js';
 
 const $ = (id) => document.getElementById(id);
@@ -78,7 +79,7 @@ const teamName = (t) => `Équipe ${TEAMS[t ? 1 : 0].fem}`;
 const isAlly = (pid) => teamMode() && pid !== myId() && state.players[pid]?.team === myPlayer()?.team;
 
 // ---------- Écrans ----------
-const SCREENS = ['home', 'howto', 'test', 'lobby', 'scan', 'loading', 'end'];
+const SCREENS = ['home', 'howto', 'story', 'test', 'lobby', 'scan', 'loading', 'end'];
 function show(name) {
   for (const s of SCREENS) $('screen-' + s).classList.toggle('hidden', s !== name);
 }
@@ -292,6 +293,7 @@ $('btn-training').onclick = () => {
 // Zombies en solo : partie locale, sans réseau.
 $('btn-zombie-solo').onclick = async () => {
   unlockAudio(); initCompass(); const name = readName(); if (!name) return;
+  await maybeIntro();
   goFullscreen(); loading('Position GPS…');
   const s = localSession(name, me.color);
   bindSession(s);
@@ -309,6 +311,36 @@ renderProfile();
 
 $('btn-howto').onclick = () => show('howto');
 
+// ---------- Histoire ----------
+let storyDone = null;
+function openStory(part, label, onClose = null) {
+  $('story-body').innerHTML = storyHtml(part, label);
+  $('story-overlay').classList.remove('hidden');
+  $('story-overlay').querySelector('.card').scrollTop = 0;
+  storyDone = onClose;
+  play('story'); buzz([30, 120, 30]);
+}
+$('story-close').onclick = () => {
+  $('story-overlay').classList.add('hidden');
+  const done = storyDone; storyDone = null; done?.();
+};
+// Intro au premier lancement du mode zombies. Renvoie une promesse résolue à la fermeture.
+function maybeIntro() {
+  if (story.introSeen || params.has('demo')) return Promise.resolve();
+  story.markIntroSeen();
+  return new Promise((resolve) => openStory(INTRO, 'Prologue', resolve));
+}
+function renderStory() {
+  const items = [{ part: INTRO, label: 'Prologue', open: true, sub: 'Le début de l\'épidémie' }]
+    .concat(CHAPTERS.map((c) => ({ part: c, label: `Chapitre ${c.n}`, open: story.isUnlocked(c.n), sub: story.isUnlocked(c.n) ? 'Débloqué' : c.lock })));
+  $('story-list').innerHTML = items.map((x, i) => `<li><button data-i="${i}" ${x.open ? '' : 'disabled'}><b>${x.open ? '' : '🔒 '}${x.label} · ${x.part.title}</b><small>${esc(x.sub)}</small></button></li>`).join('');
+  $('story-list').querySelectorAll('button').forEach((b) => {
+    b.onclick = () => { const x = items[+b.dataset.i]; unlockAudio(); openStory(x.part, x.label); };
+  });
+}
+$('btn-story').onclick = () => { renderStory(); show('story'); };
+document.querySelector('#screen-story .back').onclick = () => show('home');
+
 // ---------- Guide du test dehors ----------
 const TESTS = [
   { k: 'solo', t: 'Zombies solo, chacun 2 min', d: 'Les zombies restent à peu près à leur place quand tu tournes sur toi ? Ils marchent vers toi ? Le bouton FEU les touche ?' },
@@ -316,6 +348,7 @@ const TESTS = [
   { k: 'kill', t: 'Tuer des zombies, gagner de l\'XP', d: 'Tête ×2, barre d\'XP qui avance, mission « Tue 10 zombies » qui progresse, niveau gagné.' },
   { k: 'item', t: 'Ramasser un objet en marchant', d: 'Marche jusqu\'au faisceau lumineux : ramassé à moins de 5 m ? Sinon, le bouton « Ramasser » en le visant.' },
   { k: 'base', t: 'Poser sa base, revenir s\'y soigner', d: 'Pose ta base, éloigne-toi de 30 m, reviens : « Tu es à ta base » et les PV remontent ?' },
+  { k: 'story', t: 'Histoire et mission secrète', d: 'Le prologue s\'affiche au premier lancement des zombies ? Survis jusqu\'à la vague 3 sans revenir à ta base : « Chapitre 1 débloqué », puis lisible depuis « Histoire ».' },
   { k: 'chat', t: 'Chat écrit et vocal', d: 'Messages rapides en jeu, puis « Activer ma voix » avec écouteurs : on s\'entend ? Couper le micro marche ?' },
   { k: 'sound', t: 'Sons et vibrations', d: 'Grognements à gauche / à droite selon la position du zombie, vibration quand un zombie frappe (Android).' },
   { k: 'diff', t: 'Difficulté', d: 'Trop dur ou trop facile ? Essayez Facile / Difficile dans le salon et notez votre avis.' },
@@ -472,6 +505,8 @@ function renderLobby() {
   if (session.isHost && $('set-mode').value !== st.mode) $('set-mode').value = st.mode;
   $('field-zone').classList.toggle('hidden', teamMode() || coopMode());
   $('field-diff').classList.toggle('hidden', !coopMode());
+  // Premier passage dans un salon en mode zombies : l'intro de l'histoire.
+  if (coopMode() && !story.introSeen) maybeIntro();
   if (session.isHost && st.diff && $('set-diff').value !== st.diff) $('set-diff').value = st.diff;
   // Si l'hôte a enregistré ma tenue (scannée par un autre joueur), je la garde.
   const mine = state.players[myId()];
@@ -790,6 +825,15 @@ function onZombieEvent(ev, id, nm) {
         toast(`Mission accomplie : ${MISSIONS[ev.i]?.text ?? ''} · +${ev.xp} XP`, 3200);
       }
       return true;
+    case 'secret':
+      if (ev.id === id) {
+        const ch = CHAPTERS.find((c) => c.n === ev.n);
+        const fresh = story.unlock(ev.n);
+        play('secret'); buzz([80, 60, 80, 60, 240]);
+        toast(fresh ? `Mission secrète réussie ! Chapitre ${ev.n} débloqué : « ${ch?.title ?? ''} », à lire à la fin de la partie.` : `Mission secrète réussie à nouveau (chapitre ${ev.n} déjà débloqué).`, 4500);
+        if (fresh) local.newChapter = ev.n;
+      }
+      return true;
     case 'atbase':
       if (ev.id === id) { play('base'); buzz(40); toast('Tu es à ta base : soin et munitions', 1800); }
       return true;
@@ -839,8 +883,9 @@ async function startGame() {
   document.body.classList.toggle('coop', coop);
   $('btn-chat').classList.toggle('hidden', !session || !!session.solo);
   $('xp-row').classList.toggle('hidden', !coop);
-  local.meLocal = null; local.aimItem = null; local.zscreen = [];
+  local.meLocal = null; local.aimItem = null; local.zscreen = []; local.newChapter = 0;
   if (coop) {
+    if (!story.introSeen && !local.fakeBodies) maybeIntro();
     zombieView ||= createZombieView($('zombie-canvas'));
     renderXp();
     profile.games++; saveProfile();
@@ -1468,6 +1513,7 @@ function loop(now) {
 
 // ---------- Fin de partie ----------
 function showEnd() {
+  $('btn-end-story').classList.add('hidden');
   if (coopMode()) { showCoopEnd(); return; }
   if (teamMode()) { showTeamEnd(); return; }
   leaveGame();
@@ -1513,6 +1559,9 @@ function showCoopEnd() {
   const rows = Object.entries(state.players).sort((a, b) => (b[1].zk || 0) - (a[1].zk || 0) || (b[1].xp || 0) - (a[1].xp || 0));
   $('end-ranking').innerHTML = rows.map(([pid, p], i) => `<li class="${pid === id ? 'me' : ''}"><span class="place">${i + 1}</span>${outfitHtml(p)}<b>${esc(p.name)}</b><span class="tag">${p.zk || 0} zombie${(p.zk || 0) > 1 ? 's' : ''} · ${p.xp || 0} XP · mission ${Math.min(p.mission || 0, MISSIONS.length)}/${MISSIONS.length}</span></li>`).join('');
   const solo = session?.solo;
+  const ch = CHAPTERS.find((c) => c.n === local.newChapter);
+  $('btn-end-story').classList.toggle('hidden', !ch);
+  $('btn-end-story').onclick = ch ? () => openStory(ch, `Chapitre ${ch.n}`) : null;
   $('btn-again').disabled = !session?.isHost;
   $('btn-again').textContent = solo ? 'Rejouer' : session?.isHost ? 'Retour au salon' : 'En attente de l\'hôte…';
   show('end');

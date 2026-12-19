@@ -1,7 +1,7 @@
 // Logique de partie, exécutée uniquement sur le téléphone de l'hôte.
 // L'hôte fait autorité : PV, bouclier, éliminations, zone et classement.
 
-import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, DIFFICULTY } from './config.js';
+import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, DIFFICULTY, STORY } from './config.js';
 
 export function distanceM(a, b) {
   const R = 6371000, rad = Math.PI / 180;
@@ -298,6 +298,7 @@ export class HostGame {
     p.alive = false; p.hp = 0; p.shield = 0;
     const team = isTeamMode(s);
     if (isCoop(s)) {
+      p.secretFail = true;
       p.respawnAt = p.gone ? 0 : Date.now() + ZOMBIE.respawn;
       this.ev({ e: 'kill', victim: id, killer: null, cause, head: false });
       // Défaite quand plus personne n'est debout.
@@ -596,6 +597,11 @@ export class HostGame {
       this.waveLeft = Math.max(1, Math.round((ZOMBIE.firstWave + ZOMBIE.perWave * (s.wave - 1)) * this.diff().count));
       this.nextSpawn = now;
       this.ev({ e: 'wave', n: s.wave, count: this.waveLeft });
+      if (s.wave === STORY.secretWave) {
+        for (const [pid, p] of Object.entries(s.players)) {
+          if (p.alive && !p.gone && !p.secretFail && !p.secret) { p.secret = true; this.ev({ e: 'secret', id: pid, n: 1 }); }
+        }
+      }
     }
     if (this.waveLeft > 0 && now >= this.nextSpawn && living.length < ZOMBIE.maxAlive) {
       this.spawnZombie(now); this.waveLeft--; this.nextSpawn = now + ZOMBIE.spawnGap;
@@ -656,6 +662,9 @@ export class HostGame {
       const me = this.local(id);
       const atBase = !!(b && this.pos[id] && Math.hypot(b.x - me.x, b.y - me.y) <= BASE.radius);
       if (atBase !== !!p.atBase) { p.atBase = atBase; if (atBase) this.ev({ e: 'atbase', id }); }
+      // Mission secrète : revenir à sa base après l'avoir quittée la fait échouer.
+      if (b && !atBase) p.away = true;
+      else if (atBase && p.away) p.secretFail = true;
       if (atBase) {
         p.hp = Math.min(s.settings.hp, p.hp + BASE.healPerSec);
         if (now - (p.baseAmmoAt || 0) >= BASE.ammoEvery) { p.baseAmmoAt = now; this.ev({ e: 'baseammo', id }); }
@@ -678,5 +687,6 @@ export class HostGame {
 
 // Champs propres au mode zombies, remis à zéro à chaque partie.
 function freshCoop() {
-  return { xp: 0, zk: 0, mission: 0, mprog: 0, atBase: false, baseAmmoAt: 0 };
+  // away / secretFail / secret : mission secrète « survivre jusqu'à la vague 3 sans retourner à sa base ».
+  return { xp: 0, zk: 0, mission: 0, mprog: 0, atBase: false, baseAmmoAt: 0, away: false, secretFail: false, secret: false };
 }
