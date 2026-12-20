@@ -8,6 +8,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/three/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from '../vendor/three/utils/SkeletonUtils.js';
 import { ZOMBIE, ITEMS, BASE } from './config.js';
+import { mergeGeometries } from '../vendor/three/utils/BufferGeometryUtils.js';
+import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+import { wallBetween, WALL_H } from './arena.js';
+
+// Tirs rapides contre la carte du lieu (three-mesh-bvh, MIT).
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const RAD = Math.PI / 180;
 const EYE = 1.45;          // hauteur du téléphone (m)
@@ -89,7 +97,7 @@ export function createZombieView(canvas) {
     renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
   } catch {
     canvas.style.display = 'none';
-    return { update: () => [], raycast: () => null, flash() {}, setVisible() {}, ready: () => false };
+    return { update: () => [], raycast: () => null, flash() {}, setVisible() {}, ready: () => false, setArena() {}, impact() {} };
   }
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -119,6 +127,46 @@ export function createZombieView(canvas) {
       d.v.set((Math.random() - 0.5) * 2.2 * power, (0.6 + Math.random() * 1.6) * power, (Math.random() - 0.5) * 2.2 * power);
       d.mesh.scale.setScalar(0.6 + Math.random() * 1.1);
     }
+  }
+
+  // ---------- Carte du lieu : obstacles invisibles qui cachent les zombies et arrêtent les balles ----------
+  // Les obstacles correspondent à de vrais meubles et murs filmés par la caméra : on ne les dessine pas,
+  // on écrit seulement leur profondeur (les zombies derrière disparaissent).
+  const arenaGroup = new THREE.Group(); arenaGroup.renderOrder = -1; scene.add(arenaGroup);
+  let arena = null, wallMesh = null;
+  const occluderMat = new THREE.MeshBasicMaterial({ colorWrite: false });
+  function setArena(a) {
+    arena = a;
+    if (wallMesh) { arenaGroup.remove(wallMesh); wallMesh.geometry.disposeBoundsTree?.(); wallMesh.geometry.dispose(); wallMesh = null; }
+    if (!a) return;
+    const geos = [];
+    const boxAt = (x, y, w, d, h, r) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.rotateY(r); g.translate(x, h / 2, -y);
+      geos.push(g);
+    };
+    for (const o of a.obs) if (o.h >= 0.35) boxAt(o.x, o.y, o.w, o.d, o.h, o.r);
+    if (a.kind === 'indoor') {
+      // Murs de la pièce le long du contour.
+      for (let i = 0, j = a.poly.length - 1; i < a.poly.length; j = i++) {
+        const [x0, y0] = a.poly[j], [x1, y1] = a.poly[i];
+        const L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.05) continue;
+        boxAt((x0 + x1) / 2, (y0 + y1) / 2, L, 0.12, 2.6, Math.atan2(y1 - y0, x1 - x0));
+      }
+    }
+    if (!geos.length) return;
+    const geo = mergeGeometries(geos); geos.forEach((g) => g.dispose());
+    geo.computeBoundsTree();
+    wallMesh = new THREE.Mesh(geo, occluderMat); wallMesh.renderOrder = -1;
+    arenaGroup.add(wallMesh);
+  }
+  // Étincelle à l'impact d'une balle sur un mur.
+  const sparkMat = new THREE.SpriteMaterial({ color: 0xffd9a0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  const sparks = [];
+  function impact(point) {
+    let sp = sparks.find((q) => !q.visible);
+    if (!sp) { if (sparks.length > 12) return; sp = new THREE.Sprite(sparkMat.clone()); scene.add(sp); sparks.push(sp); }
+    sp.visible = true; sp.position.copy(point); sp.userData.t = 0; sp.scale.setScalar(0.25);
   }
 
   // ---------- Modèle zombie (Kenney, Graveyard Kit, CC0) ----------
@@ -243,9 +291,12 @@ export function createZombieView(canvas) {
 
   return {
     ready: () => !!template,
+    setArena,
     setVisible(v) { st.visible = v; canvas.style.opacity = v ? 1 : 0; },
 
     // Une touche visuelle immédiate quand on touche un zombie.
+    impact,
+
     flash(zid, head = false) {
       const z = zMap.get(zid); if (!z) return;
       z.flashUntil = performance.now() + 140;
@@ -274,6 +325,13 @@ export function createZombieView(canvas) {
       camera.updateMatrixWorld();
 
       const me = o.me;
+      arenaGroup.position.set(-me.x, 0, me.y);
+      arenaGroup.updateMatrixWorld(true);
+      for (const sp of sparks) {
+        if (!sp.visible) continue;
+        sp.userData.t += dt; sp.material.opacity = Math.max(0, 1 - sp.userData.t * 5); sp.scale.setScalar(0.25 + sp.userData.t * 1.2);
+        if (sp.userData.t > 0.2) sp.visible = false;
+      }
       const seen = new Set();
       lastZombies = [];
       for (const zs of o.zombies) {
@@ -322,7 +380,9 @@ export function createZombieView(canvas) {
         // Position de la tête à l'écran (barre de vie, étiquettes).
         const p = z.holder.position.clone().setY(ZOMBIE_H * z.scale + 0.15).project(camera);
         const vis = p.z < 1 && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.1;
-        lastZombies.push({ id: zs.id, sx: (p.x + 1) / 2 * W, sy: (1 - p.y) / 2 * H, vis, dist, hp: zs.hp / zs.max, dead: zs.dead, kind: zs.kind, holder: z.holder, scale: z.scale });
+        // Caché derrière un mur ou un grand meuble de la carte du lieu.
+        const hidden = !!arena && !zs.dead && wallBetween(arena, me, z.pos) !== null;
+        lastZombies.push({ id: zs.id, sx: (p.x + 1) / 2 * W, sy: (1 - p.y) / 2 * H, vis: vis && !hidden, hidden, dist, hp: zs.hp / zs.max, dead: zs.dead, kind: zs.kind, holder: z.holder, scale: z.scale });
       }
       for (const [id, z] of zMap) {
         if (seen.has(id)) continue;
@@ -392,6 +452,12 @@ export function createZombieView(canvas) {
           const t = raySphere(ray, v.set(p.x, 0.55, p.z), 0.7);
           if (t < (best?.t ?? Infinity)) best = { type: 'item', id: it.id, kind: it.kind, dist: it.dist, t };
         }
+      }
+      // Mur ou grand meuble plus proche que la cible : la balle s'arrête dessus.
+      if (wallMesh) {
+        rc.firstHitOnly = true;
+        const hit = rc.intersectObject(wallMesh, false)[0];
+        if (hit && hit.point.y <= WALL_H + 1.5 && hit.distance < (best?.t ?? Infinity)) return { type: 'wall', t: hit.distance, point: hit.point };
       }
       return best;
     },

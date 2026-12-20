@@ -98,6 +98,8 @@ const SOUNDS = {
   sniper() { gunshot({ crack: 0.8, body: 0.85, low: 0.8, lowF: 85, len: 0.3, send: 0.9, tail: 1.4 }); },
   shotgun() { gunshot({ crack: 0.5, body: 0.9, low: 0.9, lowF: 75, len: 0.32, send: 0.85, tail: 1.3 }); },
   empty() { click(2400, 0.25); },
+  // Balle qui frappe un mur : impact sec et petit sifflement métallique.
+  ricochet() { burst(0.05, 2600, 0.35, 'bandpass', 0, 0.3, 3); burst(0.18, 4200, 0.12, 'bandpass', 0.02, 0.4, 12); },
   reload() { click(1500, 0.3); click(2200, 0.3, 0.2); },
   magout() { click(1300, 0.35); burst(0.08, 900, 0.15, 'bandpass', 0.03, 0, 2); },
   magin() { burst(0.05, 700, 0.3, 'bandpass', 0, 0, 2); click(2600, 0.4, 0.04); },

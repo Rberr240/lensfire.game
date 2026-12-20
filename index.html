@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
-  <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
+  <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/", "three-mesh-bvh": "./vendor/three-mesh-bvh/index.module.js", "@sparkjsdev/spark": "./vendor/spark/spark.module.min.js" } }</script>
 </head>
 <body>
   <!-- Icônes -->
@@ -25,6 +25,10 @@
       <g id="i-close" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></g>
       <g id="i-share" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 7.5 12 3.5l4 4M5 12.5v6a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-6"/></g>
       <g id="i-scan" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><circle cx="12" cy="8.6" r="1.9"/><path d="M8.6 17v-2.2a3.4 3.4 0 0 1 6.8 0V17"/></g>
+      <g id="i-user" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></g>
+      <g id="i-book" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></g>
+      <g id="i-help" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></g>
+      <g id="i-check" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/></g>
       <g id="i-target" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></g>
       <g id="i-flag" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4M6 4.5c4-2 6.5 2 11 0v8.5c-4.5 2-7-2-11 0"/></g>
       <g id="i-hill" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 19.5 9 9l3.5 5 2.5-3.5 6.5 9z"/><path d="M9 9V3.5l3.5 1.5L9 6.5"/></g>
@@ -120,6 +124,11 @@
       <p id="dead-by"></p>
       <p class="muted" id="dead-note">Tu peux regarder la suite de la partie.</p>
     </div>
+    <div id="align-box" class="align-box hidden">
+      <b>Lieu fermé : aligne-toi sur l'hôte</b>
+      <p>Place-toi juste à droite de l'hôte, regarde dans la même direction que lui, puis touche « Aligné ».</p>
+      <div class="row"><button id="btn-align" class="btn primary">Aligné</button><button id="btn-align-skip" class="btn">Plus tard</button></div>
+    </div>
     <div id="countdown" class="hidden"><small>Cachez-vous</small><b id="countdown-num">10</b></div>
   </div>
 
@@ -127,36 +136,43 @@
   <section id="screen-home" class="screen">
     <div class="shell home">
       <header class="brand">
-        <img src="assets/icon.svg" alt="" width="56" height="56">
-        <div>
-          <h1>LENS<span>FIRE</span></h1>
-          <p>Le battle royale dans la vraie vie.</p>
+        <svg class="logo-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <defs><radialGradient id="lm-g" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#c6ff7a"/><stop offset="1" stop-color="#4f9a2a"/></radialGradient></defs>
+          <g fill="none" stroke="url(#lm-g)" stroke-width="3" stroke-linejoin="round"><rect x="14" y="14" width="36" height="36"/><rect x="14" y="14" width="36" height="36" transform="rotate(45 32 32)"/></g>
+          <circle cx="32" cy="32" r="8.5" fill="url(#lm-g)"/>
+          <g fill="#0a0b0d"><circle cx="29" cy="30" r="2.2"/><circle cx="35.5" cy="33.5" r="1.6"/><circle cx="31" cy="36" r="1.2"/></g>
+        </svg>
+        <div class="brand-text">
+          <p class="kicker">Lensfire · Zombies AR</p>
+          <h1 class="logo">JOUR <span>ZÉRO</span></h1>
+          <p class="tagline">Le virus est dans ta rue. Ton téléphone est ton arme.</p>
         </div>
+        <div id="home-profile" class="profile-chip" role="button" tabindex="0"></div>
       </header>
 
-      <div class="card">
+      <div class="card home-card">
         <label class="field">
           <span>Pseudo</span>
           <input id="in-name" maxlength="14" autocomplete="nickname" placeholder="Ton pseudo">
         </label>
-        <button id="btn-create" class="btn primary">Créer une partie</button>
-        <div class="divider"><span>ou rejoindre</span></div>
+        <button id="btn-zombie-solo" class="btn primary big toxic"><svg viewBox="0 0 24 24"><use href="#i-skull"/></svg>Zombies solo</button>
+        <button id="btn-create" class="btn big">Créer une partie</button>
+        <div class="divider"><span>ou rejoindre un ami</span></div>
         <div class="join">
           <input id="in-code" maxlength="5" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false">
           <button id="btn-join" class="btn">Rejoindre</button>
         </div>
         <p id="home-error" class="error"></p>
-        <p id="home-profile" class="note"></p>
       </div>
 
-      <footer class="links">
-        <button id="btn-zombie-solo" class="link"><svg viewBox="0 0 24 24"><use href="#i-skull"/></svg>Zombies solo</button>
-        <button id="btn-training" class="link"><svg viewBox="0 0 24 24"><use href="#i-target"/></svg>Entraînement solo</button>
-        <button id="btn-profile" class="link">Mon profil</button>
-        <button id="btn-story" class="link">Histoire</button>
-        <button id="btn-howto" class="link">Comment jouer</button>
-        <button id="btn-test" class="link">Test dehors</button>
+      <footer class="links tiles">
+        <button id="btn-profile" class="tile"><svg viewBox="0 0 24 24"><use href="#i-user"/></svg><span>Mon profil</span></button>
+        <button id="btn-story" class="tile"><svg viewBox="0 0 24 24"><use href="#i-book"/></svg><span>Histoire</span></button>
+        <button id="btn-training" class="tile"><svg viewBox="0 0 24 24"><use href="#i-target"/></svg><span>Entraînement</span></button>
+        <button id="btn-howto" class="tile"><svg viewBox="0 0 24 24"><use href="#i-help"/></svg><span>Comment jouer</span></button>
+        <button id="btn-test" class="tile"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg><span>Test dehors</span></button>
       </footer>
+      <p class="credit">Fork de <a href="https://github.com/MonsieurIpip/lensfire" target="_blank" rel="noopener">Lensfire</a> par MonsieurIpip · licence MIT</p>
     </div>
   </section>
 
@@ -298,6 +314,13 @@
           <p id="obj-desc" class="note"></p>
           <button id="btn-point" class="btn"><svg viewBox="0 0 24 24"><use href="#i-pin"/></svg><span id="btn-point-text">Poser ici</span></button>
           <p id="obj-status" class="note"></p>
+        </div>
+
+        <div id="arena-box" class="arena-box hidden">
+          <h3>Lieu de jeu</h3>
+          <canvas id="arena-mini" width="300" height="140" class="hidden"></canvas>
+          <p id="arena-status" class="note"></p>
+          <button id="btn-arena" class="btn primary"><svg viewBox="0 0 24 24"><use href="#i-scan"/></svg><span id="btn-arena-text">Analyser le lieu</span></button>
         </div>
 
         <div id="base-box">

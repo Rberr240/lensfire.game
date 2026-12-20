@@ -2,6 +2,7 @@
 // L'hôte fait autorité : PV, bouclier, éliminations, zone et classement.
 
 import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, DIFFICULTY, STORY } from './config.js';
+import { decodeArena, encodeArena, spawnPoint, findPath, nearestWalkable, randomWalkable, maxAliveFor, walkable } from './arena.js';
 
 export function distanceM(a, b) {
   const R = 6371000, rad = Math.PI / 180;
@@ -58,8 +59,13 @@ export class HostGame {
       score: [0, 0], flags: null, hill: null,
       // Mode zombies
       anchor: null, zombies: [], items: [], wave: 0, zkills: 0, result: null,
+      // Carte du lieu analysé par l'hôte (format compact de arena.js), ou null.
+      arena: null, arenaV: 0,
     };
     this.pos = {};
+    this.spots = {};   // position dans un lieu fermé (sans GPS), en m sur la carte
+    this.arena = null; // carte décodée
+    this.nav = new Map(); // chemins des zombies
     this.seen = {};
     this.nextSupply = 0;
     this.zid = 0;
@@ -165,6 +171,23 @@ export class HostGame {
         if (Number.isFinite(m.lat) && Number.isFinite(m.lon)) { p.base = { lat: m.lat, lon: m.lon }; this.push(); }
         else if (m.lat === null) { p.base = null; this.push(); }
         break;
+      case 'arena': {
+        // Seul l'hôte analyse le lieu ; les invités reçoivent la carte avec l'état du salon.
+        if (!p.host || this.s.phase !== 'lobby') break;
+        const a = m.arena === null ? null : decodeArena(m.arena);
+        if (m.arena !== null && !a) break;
+        this.arena = a; this.s.arena = a ? encodeArena(a) : null; this.s.arenaV++;
+        this.spots = {};
+        this.push();
+        break;
+      }
+      case 'spot':
+        // Invité aligné à côté de l'hôte (lieu fermé) : sa position sur la carte.
+        if (this.arena && Number.isFinite(m.x) && Number.isFinite(m.y)) {
+          const q = nearestWalkable(this.arena, m.x, m.y);
+          this.spots[id] = { x: q.x, y: q.y };
+        }
+        break;
       case 'heal': this.onHeal(id); break;
       case 'radar': this.onRadar(id); break;
       default: break;
@@ -210,6 +233,8 @@ export class HostGame {
     s.stormAt = s.endAt + (s.zone ? RULES.stormDelayWithZone : 0);
     s.score = [0, 0]; s.flags = null; s.hill = null;
     s.anchor = coop && center ? { lat: center.lat, lon: center.lon } : null;
+    // Lieu analysé : on garde l'ancre GPS du scan (lieu ouvert) pour que la carte tombe au bon endroit.
+    if (coop && this.arena?.anchor && this.arena.kind === 'outdoor') s.anchor = { ...this.arena.anchor };
     s.zombies = []; s.items = []; s.wave = 0; s.zkills = 0; s.result = null;
     this.waveLeft = 0; this.nextSpawn = 0; this.nextWave = s.t0 + 3000; this.nextGround = s.t0 + ITEMS.groundEvery;
     if (team) {
@@ -484,8 +509,20 @@ export class HostGame {
 
   // Position d'un joueur en mètres autour de l'ancre (0,0 sans GPS).
   local(id) {
-    const s = this.s;
+    const s = this.s, a = this.arena;
+    if (a && (a.kind === 'indoor' || !s.anchor || !this.pos[id])) {
+      // Lieu fermé (ou sans GPS) : position d'alignement ; l'hôte est là où il a fini l'analyse.
+      return this.spots[id] || (s.players[id]?.host ? a.spot : null) || this.guestSpot(id);
+    }
     return s.anchor && this.pos[id] ? toLocal(s.anchor, this.pos[id]) : { x: 0, y: 0 };
+  }
+
+  // Invité non aligné : placé à côté de l'hôte, sur une case libre.
+  guestSpot(id) {
+    const a = this.arena, base = a.spot || { x: 0, y: 0 };
+    const i = Object.keys(this.s.players).indexOf(id);
+    const ang = (i * 2.1) % (Math.PI * 2);
+    return nearestWalkable(a, base.x + Math.cos(ang) * 0.8, base.y + Math.sin(ang) * 0.8);
   }
 
   baseLocal(p) {
@@ -546,6 +583,7 @@ export class HostGame {
     if (s.items.length >= ITEMS.max) return;
     const kinds = Object.keys(ITEMS.kinds);
     kind ||= kinds[Math.floor(Math.random() * kinds.length)];
+    if (this.arena && !walkable(this.arena, x, y)) ({ x, y } = nearestWalkable(this.arena, x, y));
     s.items.push({ id: ++this.zid, kind, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, until: Date.now() + ITEMS.life });
   }
 
@@ -574,13 +612,15 @@ export class HostGame {
     const near = this.local(alive[Math.floor(Math.random() * alive.length)]);
     const ang = Math.random() * Math.PI * 2;
     const r = ZOMBIE.spawnMin + Math.random() * (ZOMBIE.spawnMax - ZOMBIE.spawnMin);
+    // Sur la carte du lieu : dans la zone, loin des joueurs, caché derrière un obstacle si possible.
+    const at = this.arena ? spawnPoint(this.arena, alive.map((id) => this.local(id))) : { x: near.x + Math.cos(ang) * r, y: near.y + Math.sin(ang) * r };
     const w = s.wave;
     const roll = Math.random();
     const kind = w >= 5 && roll < 0.15 ? 'brute' : w >= 3 && roll < 0.4 ? 'runner' : 'walker';
     const def = ZOMBIE.kinds[kind];
     const hp = Math.round((def.hp + ZOMBIE.hpPerWave * Math.max(0, w - 1)) * this.diff().hp);
     s.zombies.push({
-      id: ++this.zid, kind, x: near.x + Math.cos(ang) * r, y: near.y + Math.sin(ang) * r,
+      id: ++this.zid, kind, x: at.x, y: at.y,
       vx: 0, vy: 0, hp, max: hp, state: 'walk', target: null, lastAtk: 0, dead: false, deadAt: 0, born: now,
     });
   }
@@ -603,7 +643,8 @@ export class HostGame {
         }
       }
     }
-    if (this.waveLeft > 0 && now >= this.nextSpawn && living.length < ZOMBIE.maxAlive) {
+    const cap = this.arena ? maxAliveFor(this.arena, ZOMBIE.maxAlive) : ZOMBIE.maxAlive;
+    if (this.waveLeft > 0 && now >= this.nextSpawn && living.length < cap) {
       this.spawnZombie(now); this.waveLeft--; this.nextSpawn = now + ZOMBIE.spawnGap;
       if (this.waveLeft <= 0) this.nextWave = Infinity;
     }
@@ -618,8 +659,19 @@ export class HostGame {
       z.target = best.id;
       if (bd > ZOMBIE.attackRange) {
         const sp = def.speed * this.diff().speed;
-        z.vx = ((best.x - z.x) / bd) * sp; z.vy = ((best.y - z.y) / bd) * sp;
-        const step = Math.min(sp * dt, bd - ZOMBIE.attackRange * 0.8);
+        // Vers le joueur, ou vers le prochain point du chemin qui contourne les obstacles.
+        let goal = best, gd = bd;
+        if (this.arena) {
+          // Chemin gardé côté hôte (pas envoyé sur le réseau), recalculé chaque seconde.
+          let nav = this.nav.get(z.id);
+          if (!nav || now - nav.at > 1000 || nav.target !== best.id) {
+            nav = { path: findPath(this.arena, z, best), at: now, target: best.id }; this.nav.set(z.id, nav);
+          }
+          while (nav.path.length > 1 && Math.hypot(nav.path[0].x - z.x, nav.path[0].y - z.y) < 0.15) nav.path.shift();
+          if (nav.path.length > 1) { goal = nav.path[0]; gd = Math.hypot(goal.x - z.x, goal.y - z.y) || 1e-6; }
+        }
+        z.vx = ((goal.x - z.x) / gd) * sp; z.vy = ((goal.y - z.y) / gd) * sp;
+        const step = goal === best ? Math.min(sp * dt, bd - ZOMBIE.attackRange * 0.8) : Math.min(sp * dt, gd);
         z.x += (z.vx / sp) * step; z.y += (z.vy / sp) * step;
         z.state = 'walk';
       } else {
@@ -634,6 +686,7 @@ export class HostGame {
     }
     // Corps et objets expirés
     s.zombies = s.zombies.filter((z) => !z.dead || now - z.deadAt < ZOMBIE.corpseMs);
+    if (this.nav.size > s.zombies.length) { const ids = new Set(s.zombies.map((z) => z.id)); for (const k of this.nav.keys()) if (!ids.has(k)) this.nav.delete(k); }
     s.items = s.items.filter((it) => it.until > now);
     if (s.wave > 0 && !s.zombies.some((z) => !z.dead) && this.waveLeft <= 0 && this.nextWave === Infinity) {
       this.nextWave = now + ZOMBIE.wavePause;
@@ -678,7 +731,8 @@ export class HostGame {
       if (alive.length) {
         const c = this.local(alive[Math.floor(Math.random() * alive.length)]);
         const a = Math.random() * Math.PI * 2, r = ITEMS.groundMin + Math.random() * (ITEMS.groundMax - ITEMS.groundMin);
-        this.spawnItem(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r);
+        const q = this.arena ? (randomWalkable(this.arena, Math.random, (p) => Math.hypot(p.x - c.x, p.y - c.y) > 1.5) || c) : { x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r };
+        this.spawnItem(q.x, q.y);
       }
     }
     if (s.phase === 'playing' && now >= s.endAt) { s.result = 'win'; s.phase = 'ended'; }

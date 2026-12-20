@@ -31,14 +31,16 @@ export function radarTargets(state, myId, myPos) {
 //   opts.marks   : repères supplémentaires [{ lat, lon, color, label }]
 //   opts.rel     : repères en mètres autour de moi, sans GPS nécessaire
 //                  [{ e, n, color, shape: 'dot' | 'square' | 'house' }] (mode zombies)
-export function drawMinimap(canvas, { state, myId, myPos, heading, scan = 0, now, marks = [], rel = [] }) {
+//   opts.area    : carte du lieu en mètres autour de moi { poly: [[e, n]], obs: [{ e, n, w, d, r, tall }], indoor }
+//   opts.range   : portée affichée (m), sinon celle du radar
+export function drawMinimap(canvas, { state, myId, myPos, heading, scan = 0, now, marks = [], rel = [], area = null, range: rangeOpt = 0 }) {
   const size = canvas.clientWidth || 120;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   if (canvas.width !== Math.round(size * dpr)) { canvas.width = canvas.height = Math.round(size * dpr); }
   const c = canvas.getContext('2d');
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, size, size);
-  const R = size / 2, cx = R, cy = R, range = RULES.radarRange;
+  const R = size / 2, cx = R, cy = R, range = rangeOpt || RULES.radarRange;
   const rot = heading == null ? 0 : -heading; // carte tournée pour que le haut = direction visée
   const proj = (bearing, dist, clamp = true) => {
     const a = (bearing + rot) * RAD, r = (clamp ? Math.min(dist / range, 1) : dist / range) * (R - 6);
@@ -54,6 +56,25 @@ export function drawMinimap(canvas, { state, myId, myPos, heading, scan = 0, now
   // Anneaux de distance
   c.strokeStyle = 'rgba(255,255,255,.12)'; c.lineWidth = 1;
   for (const k of [1 / 3, 2 / 3]) { c.beginPath(); c.arc(cx, cy, (R - 6) * k, 0, Math.PI * 2); c.stroke(); }
+
+  // Carte du lieu analysé : zone jouable, murs et obstacles (coordonnées non bornées : on voit le bord).
+  if (area?.poly?.length) {
+    const P = (e, n) => proj((Math.atan2(e, n) / RAD + 360) % 360, Math.hypot(e, n), false);
+    c.beginPath();
+    area.poly.forEach(([e, n], i) => { const [x, y] = P(e, n); if (i) c.lineTo(x, y); else c.moveTo(x, y); });
+    c.closePath();
+    c.fillStyle = 'rgba(155, 225, 93, .1)'; c.fill();
+    c.strokeStyle = area.indoor ? 'rgba(241, 236, 226, .85)' : 'rgba(155, 225, 93, .7)'; c.lineWidth = area.indoor ? 2 : 1.5;
+    c.setLineDash(area.indoor ? [] : [4, 3]); c.stroke(); c.setLineDash([]);
+    for (const o of area.obs || []) {
+      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => {
+        const lx = (a * o.w) / 2, ly = (b * o.d) / 2;
+        return P(o.e + lx * Math.cos(o.r) - ly * Math.sin(o.r), o.n + lx * Math.sin(o.r) + ly * Math.cos(o.r));
+      });
+      c.beginPath(); corners.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath();
+      c.fillStyle = o.tall ? 'rgba(224, 69, 58, .75)' : 'rgba(224, 164, 88, .7)'; c.fill();
+    }
+  }
 
   // Zone GPS
   if (myPos && state?.zone) {

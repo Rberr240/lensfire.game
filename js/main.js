@@ -12,6 +12,8 @@ import { attachVoice, detachVoice, startMic, setMuted, syncVoice, resumeAudio, s
 import { createWeaponView } from './weapon3d.js';
 import { story, INTRO, CHAPTERS, storyHtml } from './story.js';
 import { playCinematic } from './cinematic.js';
+import { openArenaScan, arenaLabel } from './scan.js';
+import { decodeArena, encodeArena, nearestWalkable } from './arena.js';
 import { drawMinimap, drawRadarMarkers } from './radar.js';
 
 const $ = (id) => document.getElementById(id);
@@ -66,6 +68,7 @@ const local = {
   score: 0, frame: { w: 1280, h: 720 },
   // Mode zombies
   zscreen: [], meLocal: null, aimItem: null, lastGroan: 0, xpShown: 0,
+  arena: null, arenaV: -1, spot: null, // carte du lieu reçue de l'hôte, ma position d'alignement (lieu fermé)
 };
 
 const hostNow = () => Date.now() + local.clockOffset;
@@ -294,11 +297,15 @@ $('btn-training').onclick = () => {
 // Zombies en solo : partie locale, sans réseau.
 $('btn-zombie-solo').onclick = async () => {
   unlockAudio(); initCompass(); const name = readName(); if (!name) return;
-  zombieView ||= createZombieView($('zombie-canvas')); // précharge le modèle 3D pendant l'intro
+  ensureZombieView(); // précharge le modèle 3D pendant l'intro
   await maybeIntro();
+  // Analyse du lieu (seul celui qui lance la partie l'analyse) ; « Jouer sans analyser » possible.
+  const scan = params.has('demo') ? { arena: null } : await openArenaScan({ allowSkip: true });
+  if (!scan) return;
   goFullscreen(); loading('Position GPS…');
   const s = localSession(name, me.color);
   bindSession(s);
+  if (scan.arena) s.send({ t: 'arena', arena: encodeArena(scan.arena) });
   s.game.setSettings({ mode: 'zombie', hide: 5, duration: 600, hp: 100 });
   const center = await getPosition(6000);
   if (!s.game.start(center)) { show('home'); $('home-error').textContent = 'Impossible de lancer la partie.'; return; }
@@ -349,7 +356,8 @@ document.querySelector('#screen-profile .back').onclick = () => show('home');
 
 function renderProfile() {
   const L = levelOf(profile.xp), next = xpForLevel(L + 1);
-  $('home-profile').innerHTML = `<b>Niveau ${L}</b> · ${profile.xp} XP (prochain niveau à ${next}) · ${profile.zk} zombies tués${profile.best ? ` · record : vague ${profile.best}` : ''}<br>${myBase ? 'Base posée' : 'Pas encore de base'}`;
+  const a = xpForLevel(L), pct = Math.min(100, ((profile.xp - a) / (next - a)) * 100);
+  $('home-profile').innerHTML = `<span class="pc-lvl">${L}</span><span class="pc-main"><b>${rankOf(L)} · niveau ${L}</b><i class="pc-bar"><i style="width:${pct}%"></i></i><small>${profile.zk} zombies tués${profile.best ? ` · record vague ${profile.best}` : ''} · ${myBase ? 'base posée' : 'pas de base'}</small></span><span class="pc-go">›</span>`;
 }
 renderProfile();
 
@@ -541,6 +549,7 @@ function renderLobby() {
   }
   renderObjectiveLobby();
   renderBaseBox();
+  renderArenaBox();
   const st = state.settings;
   const need = coopMode() ? 1 : 2;
   if (session.isHost) {
@@ -557,7 +566,7 @@ function renderLobby() {
   $('field-zone').classList.toggle('hidden', teamMode() || coopMode());
   $('field-diff').classList.toggle('hidden', !coopMode());
   // Premier passage dans un salon en mode zombies : l'intro de l'histoire.
-  if (coopMode()) zombieView ||= createZombieView($('zombie-canvas'));
+  if (coopMode()) ensureZombieView();
   if (coopMode() && !story.introSeen) maybeIntro();
   if (session.isHost && st.diff && $('set-diff').value !== st.diff) $('set-diff').value = st.diff;
   // Si l'hôte a enregistré ma tenue (scannée par un autre joueur), je la garde.
@@ -715,11 +724,93 @@ $('btn-scan-ok').onclick = () => {
 };
 $('btn-scan-cancel').onclick = closeScan;
 
+function ensureZombieView() {
+  if (!zombieView) { zombieView = createZombieView($('zombie-canvas')); zombieView.setArena(local.arena); }
+  return zombieView;
+}
+
+// ---------- Carte du lieu (analysée par l'hôte, reçue par tous) ----------
+function syncArena() {
+  const v = state?.arenaV ?? 0;
+  if (v === local.arenaV) return;
+  local.arenaV = v;
+  local.arena = state.arena ? decodeArena(state.arena) : null;
+  local.spot = null;
+  zombieView?.setArena(local.arena);
+  if (state.phase === 'lobby') renderArenaBox();
+}
+
+function drawArenaMini(cv, a) {
+  const c = cv.getContext('2d'), W = cv.width, H = cv.height;
+  c.clearRect(0, 0, W, H);
+  let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+  for (const [x, y] of a.poly) { minx = Math.min(minx, x); miny = Math.min(miny, y); maxx = Math.max(maxx, x); maxy = Math.max(maxy, y); }
+  const k = Math.min(W / (maxx - minx || 1), H / (maxy - miny || 1)) * 0.88, cx = (minx + maxx) / 2, cy = (miny + maxy) / 2;
+  const P = (x, y) => [W / 2 + (x - cx) * k, H / 2 - (y - cy) * k];
+  c.beginPath(); a.poly.forEach(([x, y], i) => { const [u, v] = P(x, y); i ? c.lineTo(u, v) : c.moveTo(u, v); }); c.closePath();
+  c.fillStyle = 'rgba(155, 225, 93, .12)'; c.fill();
+  c.strokeStyle = a.kind === 'indoor' ? '#f1ece2' : '#9be15d'; c.lineWidth = 2; c.setLineDash(a.kind === 'indoor' ? [] : [6, 4]); c.stroke(); c.setLineDash([]);
+  for (const o of a.obs) {
+    const [u, v] = P(o.x, o.y);
+    c.save(); c.translate(u, v); c.rotate(-o.r); c.fillStyle = o.h >= 1.2 ? 'rgba(224, 69, 58, .85)' : 'rgba(224, 164, 88, .85)';
+    c.fillRect((-o.w / 2) * k, (-o.d / 2) * k, o.w * k, o.d * k); c.restore();
+  }
+  if (a.spot) { const [u, v] = P(a.spot.x, a.spot.y); c.fillStyle = '#4aa8ff'; c.beginPath(); c.arc(u, v, 5, 0, 7); c.fill(); }
+}
+
+// Bloc « Lieu de jeu » du salon : l'hôte analyse, les invités voient la carte reçue.
+function renderArenaBox() {
+  const show = coopMode();
+  $('arena-box').classList.toggle('hidden', !show);
+  if (!show) return;
+  const a = local.arena, host = session?.isHost;
+  $('arena-mini').classList.toggle('hidden', !a);
+  if (a) drawArenaMini($('arena-mini'), a);
+  $('arena-status').textContent = a
+    ? `${arenaLabel(a)}.${host ? '' : ' Carte reçue de l\'hôte : tu n\'as rien à analyser.'}${a.kind === 'indoor' && !host ? ' Au début de la partie, place-toi à côté de l\'hôte.' : ''}`
+    : host ? 'Recommandé : analyse le lieu pour que les zombies contournent les murs et les meubles. Les autres joueurs recevront ta carte.'
+      : 'L\'hôte n\'a pas encore analysé le lieu. Tu n\'as rien à faire : sa carte te sera envoyée.';
+  $('btn-arena').classList.toggle('hidden', !host);
+  $('btn-arena-text').textContent = a ? 'Analyser à nouveau' : 'Analyser le lieu';
+}
+
+$('btn-arena').onclick = async () => {
+  if (!session?.isHost) return;
+  unlockAudio();
+  const res = await openArenaScan({ allowSkip: true, current: local.arena });
+  if (!res || !session) return;
+  session.send({ t: 'arena', arena: res.arena ? encodeArena(res.arena) : null });
+};
+
+// Invité dans un lieu fermé : il se place à côté de l'hôte (pas de GPS à l'intérieur).
+function alignSpot() {
+  const a = local.arena, base = a?.spot || { x: 0, y: 0 }, h = (getHeading() ?? 0) * Math.PI / 180;
+  return nearestWalkable(a, base.x + Math.cos(h) * 0.7, base.y - Math.sin(h) * 0.7);
+}
+$('btn-align').onclick = () => {
+  if (!local.arena) return;
+  local.spot = alignSpot();
+  session?.send({ t: 'spot', x: local.spot.x, y: local.spot.y });
+  $('align-box').classList.add('hidden');
+  toast('Aligné sur l\'hôte', 1400);
+};
+$('btn-align-skip').onclick = () => $('align-box').classList.add('hidden');
+
+// Ma position sur la carte quand le GPS ne sert pas (lieu fermé) : même règle que l'hôte.
+function arenaSpot() {
+  const a = local.arena;
+  if (local.spot) return local.spot;
+  if (session?.isHost || state.players[myId()]?.host) return a.spot || { x: 0, y: 0 };
+  const i = Object.keys(state.players).indexOf(myId()), ang = (i * 2.1) % (Math.PI * 2), b = a.spot || { x: 0, y: 0 };
+  return nearestWalkable(a, b.x + Math.cos(ang) * 0.8, b.y + Math.sin(ang) * 0.8);
+}
+
 // ---------- Réception de l'état ----------
 function onState(s) {
   if (!s) return;
   const prev = local.phase;
   state = s;
+  syncArena();
   local.clockOffset = s.now - Date.now();
   syncVoice(s.players);
   local.phase = s.phase;
@@ -939,8 +1030,9 @@ async function startGame() {
   local.meLocal = null; local.aimItem = null; local.zscreen = []; local.newChapter = 0;
   if (coop) {
     if (!story.introSeen && !local.fakeBodies) maybeIntro();
-    zombieView ||= createZombieView($('zombie-canvas'));
+    ensureZombieView();
     renderXp();
+    $('align-box').classList.toggle('hidden', !(local.arena?.kind === 'indoor' && !session?.isHost && !local.spot));
     profile.games++; saveProfile();
     local.run = { zk: 0, hs: 0, mis: 0, shots: 0, hits: 0, t0: Date.now() };
     if (myBase) session?.send({ t: 'base', lat: myBase.lat, lon: myBase.lon });
@@ -984,6 +1076,7 @@ async function startGame() {
 function leaveGame() {
   if (!local.inGame) return;
   local.inGame = false; local.firing = false;
+  $('align-box').classList.add('hidden');
   if (local.run) { flushRun(); saveProfile(); }
   document.body.classList.remove('in-game', 'dead', 'low-hp', 'aiming', 'scoped', 'coop');
   $('stage').classList.add('hidden');
@@ -1153,6 +1246,7 @@ function fireAtZombies(fx, fy, k, w) {
   if (!zombieView) return;
   const hit = zombieView.raycast(...frameToNdc(fx, fy), { items: false });
   if (!hit) return;
+  if (hit.type === 'wall') { zombieView.impact(hit.point); play('ricochet'); return; }
   const head = hit.head;
   const dmg = Math.round(w.dmg * (head ? HIT_MULT.head : HIT_MULT.torso));
   session?.send({ t: 'zhit', zid: hit.id, dmg, head, weapon: k });
@@ -1169,6 +1263,7 @@ function fireShotgun(vw, vh, spread, k, w) {
     const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
     const hit = zombieView.raycast(...frameToNdc(vw / 2 + Math.cos(a) * r, vh / 2 + Math.sin(a) * r), { items: false });
     if (!hit) continue;
+    if (hit.type === 'wall') { if (i === 0) { zombieView.impact(hit.point); play('ricochet'); } continue; }
     const [near, far] = w.falloff;
     const f = hit.t <= near ? 1 : hit.t >= far ? 0.25 : 1 - 0.75 * ((hit.t - near) / (far - near));
     const cur = per.get(hit.id) || { dmg: 0, head: false };
@@ -1489,7 +1584,7 @@ function renderRadar(now) {
   const btn = $('btn-radar');
   btn.classList.toggle('active', scan > 0);
   $('radar-label').textContent = scan > 0 ? `${Math.ceil(scan * RULES.radarTime / 1000)} s` : 'Radar';
-  drawMinimap($('minimap'), { state, myId: myId(), myPos: training ? null : myPos, heading: getHeading(), scan, now: hostNow(), marks: mapMarks(), rel: relMarks() });
+  drawMinimap($('minimap'), { state, myId: myId(), myPos: training ? null : myPos, heading: getHeading(), scan, now: hostNow(), marks: mapMarks(), rel: relMarks(), ...arenaMap() });
   void now;
 }
 
@@ -1506,6 +1601,16 @@ function mapMarks() {
   });
   if (state.hill) marks.push({ lat: state.hill.lat, lon: state.hill.lon, color: state.hill.owner >= 0 ? teamCss(state.hill.owner) : '#ffffff', label: 'C' });
   return marks;
+}
+
+// Minimap : carte du lieu analysé autour de moi, à une échelle adaptée à sa taille.
+function arenaMap() {
+  const a = local.arena, m = local.meLocal;
+  if (!coopMode() || !a || !m) return {};
+  return {
+    range: Math.max(6, Math.min(60, a.size * 0.7)),
+    area: { indoor: a.kind === 'indoor', poly: a.poly.map(([x, y]) => [x - m.x, y - m.y]), obs: a.obs.map((o) => ({ e: o.x - m.x, n: o.y - m.y, w: o.w, d: o.d, r: o.r, tall: o.h >= 1.2 })) },
+  };
 }
 
 // Minimap du mode zombies : zombies (rouge) et objets, en mètres autour de moi.
@@ -1531,7 +1636,9 @@ function smoothGps(prev, next, acc = 10) {
 
 // Ma position en mètres autour de l'ancre de l'hôte, lissée (le GPS saute).
 function updateMeLocal(dt) {
-  const target = state.anchor && myPos ? toLocal(state.anchor, myPos) : { x: 0, y: 0 };
+  const a = local.arena;
+  const target = a && (a.kind === 'indoor' || !state.anchor || !myPos) ? arenaSpot()
+    : state.anchor && myPos ? toLocal(state.anchor, myPos) : { x: 0, y: 0 };
   if (!local.meLocal) local.meLocal = { ...target };
   const k = Math.min(1, dt * 1.5);
   local.meLocal.x += (target.x - local.meLocal.x) * k;
