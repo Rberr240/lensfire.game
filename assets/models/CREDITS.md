@@ -11,6 +11,9 @@ publié sous licence [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0
 
 Les fichiers sont compressés au format glTF binaire (Meshopt).
 
+Depuis la version 1.5.0 du fork, ces trois fichiers ne sont plus affichés : les armes sont modélisées
+dans le code (`js/guns.js`). Ils restent dans le dépôt pour l'historique.
+
 ## Zombie (mode zombies)
 
 `zombie/character-zombie.glb` (et sa texture `zombie/Textures/colormap.png`) vient du

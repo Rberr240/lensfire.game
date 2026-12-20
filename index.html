@@ -152,6 +152,7 @@
       <footer class="links">
         <button id="btn-zombie-solo" class="link"><svg viewBox="0 0 24 24"><use href="#i-skull"/></svg>Zombies solo</button>
         <button id="btn-training" class="link"><svg viewBox="0 0 24 24"><use href="#i-target"/></svg>Entraînement solo</button>
+        <button id="btn-profile" class="link">Mon profil</button>
         <button id="btn-story" class="link">Histoire</button>
         <button id="btn-howto" class="link">Comment jouer</button>
         <button id="btn-test" class="link">Test dehors</button>
@@ -172,7 +173,7 @@
           <li><b>Trois armes.</b> Fusil, sniper à lunette et pistolet. Le bouton de visée zoome et resserre le tir.</li>
           <li><b>Survivre.</b> Bouclier, kits de soin (4 s sans tirer), ravitaillement toutes les 90 s. Chaque élimination te rend bouclier, munitions et soin.</li>
           <li><b>Trois modes.</b> Battle royale (le dernier en vie gagne), Capture du drapeau et Roi de la colline. Dans les deux derniers, on joue en deux équipes et on réapparaît 10 s après avoir été éliminé. Les drapeaux et la colline sont des points GPS posés dans le salon.</li>
-          <li><b>Mode zombies.</b> En coopération (ou seul avec « Zombies solo »), des zombies virtuels apparaissent autour de vous dans la caméra et marchent vers le joueur le plus proche. Le bouton FEU tire, la tête compte double. Chaque zombie tué donne de l'XP, gardée dans le téléphone (niveaux). Des vagues de plus en plus grosses arrivent ; survivez jusqu'à la fin du temps.</li>
+          <li><b>Mode zombies.</b> En coopération (ou seul avec « Zombies solo »), des zombies virtuels apparaissent autour de vous dans la caméra et marchent vers le joueur le plus proche. Le bouton FEU tire, la tête compte double. Chaque zombie tué donne de l'XP, gardée dans le téléphone (niveaux). Des vagues de plus en plus grosses arrivent ; survivez jusqu'à la fin du temps. Les armes se débloquent avec le niveau : pistolet, fusil (niv. 2), fusil à pompe (niv. 3), sniper (niv. 5). Tes statistiques sont dans « Mon profil ». Sans boussole, fais glisser le doigt pour tourner la vue.</li>
           <li><b>Objets et missions.</b> Munitions, trousses de soin, boucliers et cristaux d'XP tombent des zombies ou apparaissent au sol : marche dessus, ou vise-les à moins de 12 m et touche « Ramasser ». Une mission (par exemple « Tue 10 zombies ») s'affiche en haut et rapporte un bonus d'XP.</li>
           <li><b>Histoire.</b> Un virus s'est répandu au Maroc. Des missions secrètes, cachées dans le mode zombies, débloquent les chapitres de l'histoire. Ils restent lisibles depuis l'accueil (« Histoire »).</li>
           <li><b>Ta base.</b> Dans le salon ou en jeu, pose ta base à l'endroit où tu es : le téléphone la garde en mémoire d'une partie à l'autre. En mode zombies, rester à moins de 12 m de ta base soigne et recharge les munitions.</li>
@@ -182,6 +183,31 @@
         </ol>
         <p class="note">Jouez dans un endroit sûr et bien éclairé, loin des routes. Prévenez les gens autour de vous.</p>
         <button class="btn primary back">Compris</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tableau de bord du joueur -->
+  <section id="screen-profile" class="screen hidden">
+    <div class="shell">
+      <div class="card scroll dash">
+        <div class="dash-head">
+          <div class="dash-lvl" id="dash-lvl">1</div>
+          <div class="dash-id">
+            <h2 id="dash-name">Survivant</h2>
+            <p class="note" id="dash-rank"></p>
+            <div class="dash-bar"><i id="dash-xpfill"></i></div>
+            <p class="dash-xp" id="dash-xp"></p>
+          </div>
+        </div>
+        <div class="dash-grid" id="dash-stats"></div>
+        <h3>Armes</h3>
+        <ul class="dash-weapons" id="dash-weapons"></ul>
+        <h3>Histoire</h3>
+        <ul class="dash-list" id="dash-story"></ul>
+        <h3>Base</h3>
+        <p class="note" id="dash-base"></p>
+        <button class="btn back">Retour</button>
       </div>
     </div>
   </section>

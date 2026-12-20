@@ -42,6 +42,37 @@ function reshapeTemplate(root) {
   });
 }
 
+// Chargement unique du modèle (partagé par le jeu et la cinématique d'intro).
+let modelPromise = null;
+export function loadZombieModel() {
+  modelPromise ||= new GLTFLoader().loadAsync(MODEL_URL).then((gltf) => {
+    const template = gltf.scene;
+    reshapeTemplate(template);
+    template.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(template);
+    return { template, clips: gltf.animations, lift: -box.min.y, modelH: Math.max(0.1, box.max.y - box.min.y) };
+  });
+  return modelPromise;
+}
+
+// Matériaux d'un clone : couleurs délavées (désaturation dans le shader), aspect mat.
+export function zombieMaterials(root, tint = null) {
+  const mats = [];
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.material = o.material.clone();
+    o.material.color.multiply(new THREE.Color(0.78, 0.8, 0.74));
+    if (tint) o.material.color.multiply(new THREE.Color(...tint));
+    if ('roughness' in o.material) { o.material.roughness = 0.9; o.material.metalness = 0; }
+    o.material.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), 0.42);');
+    };
+    o.material.customProgramCacheKey = () => 'zombie-desat';
+    mats.push(o.material);
+  });
+  return mats;
+}
+
 // Rayon / sphère : distance le long du rayon, ou Infinity.
 function raySphere(ray, center, r) {
   const oc = ray.origin.clone().sub(center);
@@ -92,15 +123,7 @@ export function createZombieView(canvas) {
 
   // ---------- Modèle zombie (Kenney, Graveyard Kit, CC0) ----------
   let template = null, clips = [], modelH = 1, lift = 0;
-  new GLTFLoader().loadAsync(MODEL_URL).then((gltf) => {
-    template = gltf.scene;
-    clips = gltf.animations;
-    reshapeTemplate(template);
-    template.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(template);
-    lift = -box.min.y; // pieds posés au sol
-    modelH = Math.max(0.1, box.max.y - box.min.y);
-  }).catch(() => { /* on garde le zombie de secours */ });
+  loadZombieModel().then((m) => { ({ template, clips, modelH, lift } = m); }).catch(() => { /* on garde le zombie de secours */ });
 
   // Zombie de secours (si le modèle ne charge pas) : silhouette en blocs.
   function fallbackZombie() {
@@ -118,21 +141,7 @@ export function createZombieView(canvas) {
     let z;
     if (template) {
       const root = cloneSkinned(template);
-      const mats = [];
-      root.traverse((o) => {
-        if (!o.isMesh) return;
-        o.material = o.material.clone();
-        // Peau grisâtre et vêtements délavés : moins « dessin animé ».
-        o.material.color.multiply(new THREE.Color(0.78, 0.8, 0.74));
-        if (def.tint) o.material.color.multiply(new THREE.Color(...def.tint));
-        if ('roughness' in o.material) { o.material.roughness = 0.9; o.material.metalness = 0; }
-        // Couleurs délavées (moins « jouet ») : on désature la texture dans le shader.
-        o.material.onBeforeCompile = (sh) => {
-          sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), 0.42);');
-        };
-        o.material.customProgramCacheKey = () => 'zombie-desat';
-        mats.push(o.material);
-      });
+      const mats = zombieMaterials(root, def.tint);
       root.scale.setScalar((ZOMBIE_H / modelH) * def.scale);
       const mixer = new THREE.AnimationMixer(root);
       const actions = {};

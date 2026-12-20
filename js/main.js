@@ -11,6 +11,7 @@ import { createZombieView } from './zombies3d.js';
 import { attachVoice, detachVoice, startMic, setMuted, syncVoice, resumeAudio, status as voiceStatus } from './voice.js';
 import { createWeaponView } from './weapon3d.js';
 import { story, INTRO, CHAPTERS, storyHtml } from './story.js';
+import { playCinematic } from './cinematic.js';
 import { drawMinimap, drawRadarMarkers } from './radar.js';
 
 const $ = (id) => document.getElementById(id);
@@ -34,7 +35,7 @@ const me = {
 };
 
 // Profil gardé dans le téléphone : XP cumulée (niveaux) et statistiques.
-const profile = Object.assign({ xp: 0, zk: 0, best: 0, games: 0 }, store.get('profile', {}));
+const profile = Object.assign({ xp: 0, zk: 0, best: 0, games: 0, hs: 0, mis: 0, shots: 0, hits: 0, secs: 0 }, store.get('profile', {}));
 const saveProfile = () => store.set('profile', profile);
 // Base : point GPS posé par le joueur, gardé d'une partie à l'autre.
 let myBase = store.get('base', null);
@@ -79,7 +80,7 @@ const teamName = (t) => `Équipe ${TEAMS[t ? 1 : 0].fem}`;
 const isAlly = (pid) => teamMode() && pid !== myId() && state.players[pid]?.team === myPlayer()?.team;
 
 // ---------- Écrans ----------
-const SCREENS = ['home', 'howto', 'story', 'test', 'lobby', 'scan', 'loading', 'end'];
+const SCREENS = ['home', 'howto', 'profile', 'story', 'test', 'lobby', 'scan', 'loading', 'end'];
 function show(name) {
   for (const s of SCREENS) $('screen-' + s).classList.toggle('hidden', s !== name);
 }
@@ -304,6 +305,48 @@ $('btn-zombie-solo').onclick = async () => {
   if (!center) toast('GPS indisponible : les zombies viendront vers toi, sans déplacement réel.', 4000);
 };
 
+// Statistiques de la partie en cours, ajoutées au profil à la fin (ou en quittant).
+function flushRun() {
+  const r = local.run; if (!r) return;
+  local.run = null;
+  profile.zk += r.zk; profile.hs += r.hs; profile.mis += r.mis; profile.shots += r.shots; profile.hits += r.hits;
+  profile.secs += Math.min(3 * 3600, Math.round((Date.now() - r.t0) / 1000));
+}
+
+const RANKS = [[1, 'Recrue'], [3, 'Survivant'], [5, 'Éclaireur'], [8, 'Chasseur'], [12, 'Vétéran'], [18, 'Légende de Tanger']];
+const rankOf = (L) => RANKS.filter(([n]) => L >= n).at(-1)[1];
+const fmtPlay = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}` : `${Math.floor(s / 60)} min`);
+
+function renderDashboard() {
+  const L = levelOf(profile.xp), a = xpForLevel(L), b = xpForLevel(L + 1);
+  $('dash-lvl').textContent = L;
+  $('dash-name').textContent = $('in-name').value.trim() || store.get('name', '') || 'Survivant';
+  $('dash-rank').textContent = `${rankOf(L)} · niveau ${L}`;
+  $('dash-xpfill').style.width = `${Math.min(100, ((profile.xp - a) / (b - a)) * 100)}%`;
+  $('dash-xp').textContent = `${profile.xp} XP · encore ${b - profile.xp} XP pour le niveau ${L + 1}`;
+  const acc = profile.shots ? Math.round((profile.hits / profile.shots) * 100) : 0;
+  const hsr = profile.zk ? Math.round((profile.hs / profile.zk) * 100) : 0;
+  const stats = [
+    [profile.zk, 'zombies tués'], [profile.hs, `tirs à la tête${profile.zk ? ` · ${hsr}\u00a0%` : ''}`],
+    [profile.shots ? `${acc} %` : '–', 'précision'], [profile.best ? `vague ${profile.best}` : '–', 'record'],
+    [profile.mis, 'missions réussies'], [profile.games, 'parties'], [fmtPlay(profile.secs), 'temps de jeu'],
+    [`${CHAPTERS.filter((c) => story.isUnlocked(c.n)).length}/${CHAPTERS.length}`, 'chapitres'],
+  ];
+  $('dash-stats').innerHTML = stats.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
+  $('dash-weapons').innerHTML = COOP_WEAPON_ORDER.map((k) => {
+    const w = WEAPONS[k], need = WEAPON_UNLOCK[k] ?? 1, ok = L >= need;
+    const pct = ok ? 100 : Math.min(100, Math.max(0, ((profile.xp - xpForLevel(Math.max(1, need - 1))) / (xpForLevel(need) - xpForLevel(Math.max(1, need - 1)))) * 100));
+    const spec = `${w.pellets ? `${w.pellets}×${w.dmg}` : w.dmg} dégâts · ${w.mag} coups · ${w.auto ? 'auto' : 'coup par coup'}${w.scope ? ' · lunette' : ''}`;
+    return `<li class="${ok ? 'ok' : 'locked'}"><div><b>${ok ? '' : '🔒 '}${w.name}</b><span>${ok ? spec : `Niveau ${need} requis`}</span></div><div class="dash-bar small"><i style="width:${pct}%"></i></div></li>`;
+  }).join('');
+  $('dash-story').innerHTML = [`<li class="ok"><b>Prologue · ${INTRO.title}</b><span>${story.introSeen ? 'Vu' : 'À voir'}</span></li>`]
+    .concat(CHAPTERS.map((c) => story.isUnlocked(c.n) ? `<li class="ok"><b>Chapitre ${c.n} · ${c.title}</b><span>Débloqué</span></li>` : `<li class="locked"><b>🔒 Chapitre ${c.n}</b><span>${esc(c.lock || 'Mission secrète à trouver')}</span></li>`)).join('');
+  $('dash-base').textContent = myBase ? `Base posée (${myBase.lat.toFixed(5)}, ${myBase.lon.toFixed(5)}). À moins de ${BASE.radius ?? 12} m, elle soigne et recharge tes munitions.` : 'Pas encore de base : pose-la dans le salon ou en jeu, à l\'endroit où tu joues.';
+}
+$('btn-profile').onclick = () => { renderDashboard(); show('profile'); };
+$('home-profile').onclick = () => { renderDashboard(); show('profile'); };
+document.querySelector('#screen-profile .back').onclick = () => show('home');
+
 function renderProfile() {
   const L = levelOf(profile.xp), next = xpForLevel(L + 1);
   $('home-profile').innerHTML = `<b>Niveau ${L}</b> · ${profile.xp} XP (prochain niveau à ${next}) · ${profile.zk} zombies tués${profile.best ? ` · record : vague ${profile.best}` : ''}<br>${myBase ? 'Base posée' : 'Pas encore de base'}`;
@@ -329,14 +372,21 @@ $('story-close').onclick = () => {
 function maybeIntro() {
   if (story.introSeen || params.has('demo')) return Promise.resolve();
   story.markIntroSeen();
-  return new Promise((resolve) => openStory(INTRO, 'Prologue', resolve));
+  return playIntro();
+}
+// Cinématique ; si la 3D ne démarre pas, le prologue en texte.
+let introPlaying = null;
+function playIntro() {
+  introPlaying ||= playCinematic().then((ok) => (ok ? null : new Promise((resolve) => openStory(INTRO, 'Prologue', resolve))))
+    .finally(() => { introPlaying = null; });
+  return introPlaying;
 }
 function renderStory() {
-  const items = [{ part: INTRO, label: 'Prologue', open: true, sub: 'Le début de l\'épidémie' }]
+  const items = [{ part: INTRO, label: 'Prologue', open: true, sub: 'Cinématique · le début de l\'épidémie', cine: true }]
     .concat(CHAPTERS.map((c) => ({ part: c, label: `Chapitre ${c.n}`, open: story.isUnlocked(c.n), sub: story.isUnlocked(c.n) ? 'Débloqué' : c.lock })));
   $('story-list').innerHTML = items.map((x, i) => `<li><button data-i="${i}" ${x.open ? '' : 'disabled'}><b>${x.open ? '' : '🔒 '}${x.label} · ${x.part.title}</b><small>${esc(x.sub)}</small></button></li>`).join('');
   $('story-list').querySelectorAll('button').forEach((b) => {
-    b.onclick = () => { const x = items[+b.dataset.i]; unlockAudio(); openStory(x.part, x.label); };
+    b.onclick = () => { const x = items[+b.dataset.i]; unlockAudio(); if (x.cine) playIntro(); else openStory(x.part, x.label); };
   });
 }
 $('btn-story').onclick = () => { renderStory(); show('story'); };
@@ -805,7 +855,7 @@ function onZombieEvent(ev, id, nm) {
       const kind = ZOMBIE.kinds[ev.kind]?.name || 'Zombie';
       feed(`<span class="k">${nm(ev.by)}</span><span class="x${ev.head ? ' head' : ''}">${ev.head ? 'TÊTE' : '›'}</span><span class="v">${kind}</span>`);
       spatial('zdie', ev.zid);
-      if (ev.by === id) { flashHit('kill'); buzz([40, 30, 60]); }
+      if (ev.by === id) { flashHit('kill'); buzz([40, 30, 60]); if (local.run) { local.run.zk++; if (ev.head) local.run.hs++; } }
       return true;
     }
     case 'xp':
@@ -824,7 +874,7 @@ function onZombieEvent(ev, id, nm) {
       return true;
     case 'mission':
       if (ev.id === id) {
-        play('mission'); buzz([60, 40, 60, 40, 160]);
+        play('mission'); buzz([60, 40, 60, 40, 160]); if (local.run) local.run.mis++;
         toast(`Mission accomplie : ${MISSIONS[ev.i]?.text ?? ''} · +${ev.xp} XP`, 3200);
       }
       return true;
@@ -892,6 +942,7 @@ async function startGame() {
     zombieView ||= createZombieView($('zombie-canvas'));
     renderXp();
     profile.games++; saveProfile();
+    local.run = { zk: 0, hs: 0, mis: 0, shots: 0, hits: 0, t0: Date.now() };
     if (myBase) session?.send({ t: 'base', lat: myBase.lat, lon: myBase.lon });
   }
   weaponView ||= createWeaponView($('weapon-canvas'));
@@ -933,6 +984,7 @@ async function startGame() {
 function leaveGame() {
   if (!local.inGame) return;
   local.inGame = false; local.firing = false;
+  if (local.run) { flushRun(); saveProfile(); }
   document.body.classList.remove('in-game', 'dead', 'low-hp', 'aiming', 'scoped', 'coop');
   $('stage').classList.add('hidden');
   $('btn-fire').classList.remove('down');
@@ -1061,6 +1113,7 @@ function tryFire() {
   const spread = (local.aiming ? (w.scope ? 0 : w.spread * 0.5) : w.spread) * vh;
   const ang = Math.random() * Math.PI * 2, rad = Math.sqrt(Math.random()) * spread;
   if (coopMode()) {
+    if (local.run) local.run.shots++;
     if (w.pellets) fireShotgun(vw, vh, spread, k, w);
     else fireAtZombies(vw / 2 + Math.cos(ang) * rad, vh / 2 + Math.sin(ang) * rad, k, w);
     if (local.ammo[k] === 0) startReload();
@@ -1103,6 +1156,7 @@ function fireAtZombies(fx, fy, k, w) {
   const head = hit.head;
   const dmg = Math.round(w.dmg * (head ? HIT_MULT.head : HIT_MULT.torso));
   session?.send({ t: 'zhit', zid: hit.id, dmg, head, weapon: k });
+  if (local.run) local.run.hits++;
   zombieView.flash(hit.id, head);
   flashHit(head ? 'head' : ''); play('zhit'); if (head) play('head'); floater(dmg, head);
 }
@@ -1126,6 +1180,7 @@ function fireShotgun(vw, vh, spread, k, w) {
     session?.send({ t: 'zhit', zid, dmg: d, head, weapon: k });
     zombieView.flash(zid, head); floater(d, head);
   }
+  if (per.size && local.run) local.run.hits++;
   if (per.size) { const head = [...per.values()].some((x) => x.head); flashHit(head ? 'head' : ''); play('zhit'); if (head) play('head'); }
 }
 
@@ -1632,7 +1687,9 @@ function showCoopEnd() {
   $('end-sub').textContent = `${win ? 'Vous avez tenu jusqu\'au bout' : 'Tout le monde est tombé'} · vague ${state.wave} · ${state.zkills} zombies tués`;
   play(win ? 'win' : 'dead');
   const mine = myPlayer();
-  if (mine) { profile.zk += mine.zk || 0; profile.best = Math.max(profile.best, state.wave || 0); saveProfile(); renderProfile(); }
+  if (mine) profile.best = Math.max(profile.best, state.wave || 0);
+  flushRun();
+  saveProfile(); renderProfile();
   const rows = Object.entries(state.players).sort((a, b) => (b[1].zk || 0) - (a[1].zk || 0) || (b[1].xp || 0) - (a[1].xp || 0));
   $('end-ranking').innerHTML = rows.map(([pid, p], i) => `<li class="${pid === id ? 'me' : ''}"><span class="place">${i + 1}</span>${outfitHtml(p)}<b>${esc(p.name)}</b><span class="tag">${p.zk || 0} zombie${(p.zk || 0) > 1 ? 's' : ''} · ${p.xp || 0} XP · mission ${Math.min(p.mission || 0, MISSIONS.length)}/${MISSIONS.length}</span></li>`).join('');
   const solo = session?.solo;
