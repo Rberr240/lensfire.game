@@ -1,6 +1,6 @@
 // Lensfire : interface, boucle de jeu et HUD.
 
-import { WEAPONS, WEAPON_ORDER, COOP_WEAPON_ORDER, WEAPON_UNLOCK, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, levelOf, xpForLevel, DIFFICULTY, GPS_FILTER } from './config.js';
+import { WEAPONS, WEAPON_ORDER, COOP_WEAPON_ORDER, WEAPON_UNLOCK, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, levelOf, xpForLevel, DIFFICULTY, GPS_FILTER, REMOTE_SPEED } from './config.js';
 import { PALETTE, css, colorDist, matchPlayer } from './color.js';
 import { unlockAudio, play, buzz } from './audio.js';
 import { initVision, visionReady, detect, hitTest, scanOutfit, voteIdentity } from './vision.js';
@@ -13,7 +13,7 @@ import { createWeaponView } from './weapon3d.js';
 import { story, INTRO, CHAPTERS, storyHtml } from './story.js';
 import { playCinematic } from './cinematic.js';
 import { openArenaScan, arenaLabel, savedArena } from './scan.js';
-import { decodeArena, encodeArena, nearestWalkable } from './arena.js';
+import { decodeArena, encodeArena, nearestWalkable, walkable } from './arena.js';
 import { drawMinimap, drawRadarMarkers } from './radar.js';
 
 const $ = (id) => document.getElementById(id);
@@ -407,6 +407,8 @@ const TESTS = [
   { k: 'scanin', t: 'Analyser un lieu fermé (salon, garage)', d: 'Zombies solo → Lieu fermé. Android : « Scanner en 3D », balaie le sol puis le bas des murs 30 à 60 s. iPhone : « Viser », touche « Coin » sur chaque coin au ras du sol, puis « Obstacle » sur les meubles. La carte ressemble à la pièce ? Qualité affichée ?' },
   { k: 'scanout', t: 'Analyser un lieu ouvert (rue calme, parc)', d: 'Lieu ouvert → « Faire le tour à pied » (marche le long du bord, GPS) ou « Zone ronde ». La surface affichée est à peu près juste ?' },
   { k: 'guest', t: 'Invité sans scan', d: 'L\'hôte analyse le lieu dans le salon, l\'ami rejoint avec le code : il voit « Carte reçue de l\'hôte » et n\'a rien à scanner. Au départ, il se place à droite de l\'hôte et touche « Aligné ».' },
+  { k: 'maps', t: 'Carte enregistrée (base de jeu)', d: 'Après une analyse, donne un nom à la carte et utilise-la. Plus tard, « Analyser le lieu ou choisir une carte » → « Mes cartes » : elle est là, sans rescanner ? Le bouton ⇪ l\'envoie à un ami (fichier), qui peut l\'importer.' },
+  { k: 'remote', t: 'Joueur à distance', d: 'L\'ami est ailleurs (autre pièce, autre ville). Dans le salon, il coche « Je joue à distance ». En jeu : il voit la pièce de l\'hôte par-dessus sa caméra, regarde autour en tournant le téléphone, avance et recule au joystick, ne traverse pas les murs. L\'hôte le voit en avatar au bon endroit ?' },
   { k: 'walls', t: 'Zombies et murs', d: 'Les zombies contournent le canapé au lieu de le traverser ? Un zombie derrière un mur est caché ? Tirer sur un mur fait des étincelles et ne tue pas le zombie derrière ?' },
   { k: 'solo', t: 'Zombies solo, chacun 2 min', d: 'Les zombies restent à peu près à leur place quand tu tournes sur toi ? Ils marchent vers toi ? Le bouton FEU les touche ?' },
   { k: 'coop', t: 'Zombies en coopération à 2–4', d: 'Créer une partie, mode « Zombies · coopération ». Tout le monde voit les zombies au même endroit (montrez-vous un zombie du doigt) ?' },
@@ -777,8 +779,14 @@ function renderArenaBox() {
     : host ? 'Recommandé : analyse le lieu pour que les zombies contournent les murs et les meubles. Les autres joueurs recevront ta carte.'
       : 'L\'hôte n\'a pas encore analysé le lieu. Tu n\'as rien à faire : sa carte te sera envoyée.';
   $('btn-arena').classList.toggle('hidden', !host);
-  $('btn-arena-text').textContent = a ? 'Analyser à nouveau' : 'Analyser le lieu';
+  $('btn-arena-text').textContent = a ? 'Changer de lieu' : 'Analyser le lieu ou choisir une carte';
+  // Joueur à distance : possible seulement pour un invité, et quand l'hôte a une carte.
+  const me = state?.players?.[myId()];
+  $('remote-row').classList.toggle('hidden', !a || host);
+  $('in-remote').checked = !!me?.remote;
+  if (a && !host && me?.remote) $('arena-status').textContent = `${arenaLabel(a)}. Tu joues à distance : tu apparaîtras dans la carte de l'hôte, rien à analyser ni à aligner.`;
 }
+$('in-remote').onchange = () => session?.send({ t: 'remote', on: $('in-remote').checked });
 
 $('btn-arena').onclick = async () => {
   if (!session?.isHost) return;
@@ -1038,7 +1046,13 @@ async function startGame() {
     if (!story.introSeen && !local.fakeBodies) maybeIntro();
     ensureZombieView();
     renderXp();
-    $('align-box').classList.toggle('hidden', !(local.arena?.kind === 'indoor' && !session?.isHost && !local.spot));
+    local.remote = !!(local.arena && state.players[myId()]?.remote);
+    local.rpos = null; local.joy = { x: 0, y: 0 }; local.lastMv = 0;
+    zombieView.setVirtual(local.remote);
+    document.body.classList.toggle('remote', local.remote);
+    $('joy').classList.toggle('hidden', !local.remote);
+    $('tap-hint').textContent = local.remote ? 'Joystick pour bouger · tourne le téléphone pour regarder' : 'Bouton FEU ou touche l\'écran pour tirer';
+    $('align-box').classList.toggle('hidden', !(local.arena?.kind === 'indoor' && !session?.isHost && !local.spot && !local.remote));
     profile.games++; saveProfile();
     local.run = { zk: 0, hs: 0, mis: 0, shots: 0, hits: 0, t0: Date.now() };
     if (myBase) session?.send({ t: 'base', lat: myBase.lat, lon: myBase.lon });
@@ -1083,6 +1097,8 @@ function leaveGame() {
   if (!local.inGame) return;
   local.inGame = false; local.firing = false;
   $('align-box').classList.add('hidden');
+  $('joy').classList.add('hidden'); document.body.classList.remove('remote');
+  local.remote = false; zombieView?.setVirtual(false);
   if (local.run) { flushRun(); saveProfile(); }
   document.body.classList.remove('in-game', 'dead', 'low-hp', 'aiming', 'scoped', 'coop');
   $('stage').classList.add('hidden');
@@ -1291,7 +1307,7 @@ const stage = $('stage');
 const dragLook = () => coopMode() && local.inGame && !sensorLive();
 let drag = null;
 stage.addEventListener('pointerdown', (e) => {
-  if (e.target.closest('button, input, form, #chat-box')) return;
+  if (e.target.closest('button, input, form, #chat-box, #joy')) return;
   e.preventDefault();
   unlockAudio();
   if (dragLook()) { drag = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId }; return; }
@@ -1641,8 +1657,59 @@ function smoothGps(prev, next, acc = 10) {
 }
 
 // Ma position en mètres autour de l'ancre de l'hôte, lissée (le GPS saute).
+// Joueur à distance : il se déplace dans la carte de l'hôte au joystick (ou ZQSD / flèches),
+// regarde autour en tournant le téléphone, et ne traverse ni les murs ni les meubles.
+function remoteStep(dt) {
+  const a = local.arena, me = state.players[myId()];
+  if (!local.rpos) {
+    if (!Number.isFinite(me?.mx)) return { x: 0, y: 0 };
+    local.rpos = { x: me.mx, y: me.my };
+  }
+  const p = local.rpos, j = local.joy, k = keyJoy();
+  const jx = Math.max(-1, Math.min(1, j.x + k.x)), jy = Math.max(-1, Math.min(1, j.y + k.y));
+  if ((jx || jy) && me?.alive !== false && ['countdown', 'playing'].includes(state.phase)) {
+    const h = (getHeading() ?? 0) * Math.PI / 180, sp = REMOTE_SPEED * dt;
+    const dx = (Math.sin(h) * jy + Math.cos(h) * jx) * sp, dy = (Math.cos(h) * jy - Math.sin(h) * jx) * sp;
+    // Glisse le long des murs : on essaie le mouvement entier, puis chaque axe.
+    if (walkable(a, p.x + dx, p.y + dy)) { p.x += dx; p.y += dy; }
+    else if (walkable(a, p.x + dx, p.y)) p.x += dx;
+    else if (walkable(a, p.x, p.y + dy)) p.y += dy;
+  }
+  // L'hôte a le dernier mot (anti-triche, réapparition) : on se recale s'il nous voit ailleurs.
+  if (Number.isFinite(me?.mx) && Math.hypot(me.mx - p.x, me.my - p.y) > 1.5) { p.x = me.mx; p.y = me.my; }
+  const now = performance.now();
+  if (now - local.lastMv > 120) { local.lastMv = now; session?.send({ t: 'mv', x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100, h: Math.round(getHeading() ?? 0) }); }
+  return p;
+}
+const keysDown = new Set();
+addEventListener('keydown', (e) => { if (local.remote && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) keysDown.add(e.key.toLowerCase()); });
+addEventListener('keyup', (e) => keysDown.delete(e.key.toLowerCase()));
+function keyJoy() {
+  const k = (...n) => n.some((x) => keysDown.has(x));
+  return { x: (k('d', 'arrowright') ? 1 : 0) - (k('q', 'a', 'arrowleft') ? 1 : 0), y: (k('z', 'w', 'arrowup') ? 1 : 0) - (k('s', 'arrowdown') ? 1 : 0) };
+}
+// Joystick tactile.
+(() => {
+  const el = $('joy'), knob = el.querySelector('i');
+  let pid = null;
+  const set = (e) => {
+    const r = el.getBoundingClientRect(), R = r.width / 2;
+    let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R;
+    const d = Math.hypot(x, y); if (d > 1) { x /= d; y /= d; }
+    local.joy = { x, y: -y };
+    knob.style.transform = `translate(${x * R * 0.55}px, ${y * R * 0.55}px)`;
+  };
+  const stop = () => { pid = null; local.joy = { x: 0, y: 0 }; knob.style.transform = ''; };
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); pid = e.pointerId; el.setPointerCapture(pid); set(e); });
+  el.addEventListener('pointermove', (e) => { if (e.pointerId === pid) { e.stopPropagation(); set(e); } });
+  el.addEventListener('pointerup', (e) => { if (e.pointerId === pid) { e.stopPropagation(); stop(); } });
+  el.addEventListener('pointercancel', stop);
+  for (const t of ['touchstart', 'touchmove', 'click']) el.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
+})();
+
 function updateMeLocal(dt) {
   const a = local.arena;
+  if (local.remote && a) { local.meLocal = { ...remoteStep(dt) }; return; }
   const target = a && (a.kind === 'indoor' || !state.anchor || !myPos) ? arenaSpot()
     : state.anchor && myPos ? toLocal(state.anchor, myPos) : { x: 0, y: 0 };
   if (!local.meLocal) local.meLocal = { ...target };
@@ -1661,8 +1728,16 @@ function coopFrame(now) {
     const b = state.anchor ? toLocal(state.anchor, p.base) : null;
     if (b) bases.push({ key: pid, ...b, color: pid === myId() ? [255, 194, 71] : p.color, mine: pid === myId() });
   }
+  // Avatars : un joueur à distance voit tout le monde ; sur place, on voit les joueurs à distance.
+  const mates = [];
+  if (local.arena) {
+    for (const [pid, p] of Object.entries(state.players)) {
+      if (pid === myId() || p.gone || !p.alive || !Number.isFinite(p.mx)) continue;
+      if (local.remote || p.remote) mates.push({ id: pid, x: p.mx, y: p.my, h: p.mh, color: p.color, name: p.name });
+    }
+  }
   local.zscreen = zombieView.update(now, {
-    zombies: state.zombies || [], items: state.items || [], bases, me: m, myId: myId(),
+    zombies: state.zombies || [], items: state.items || [], bases, me: m, myId: myId(), mates,
     heading: getHeading() ?? 0, pitch: getPitch(), hfov: CAMERA_HFOV, frame: local.frame,
     extrap: Math.max(0, (hostNow() - state.now) / 1000),
   });

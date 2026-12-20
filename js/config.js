@@ -1,6 +1,9 @@
 // Réglages du jeu. Tout ce qui touche à l'équilibrage se trouve ici.
 
-export const VERSION = '1.6.0';
+export const VERSION = '1.7.0';
+
+// Joueur à distance (il joue dans la carte de l'hôte avec un joystick) : vitesse de marche, m/s.
+export const REMOTE_SPEED = 1.6;
 
 // Préfixe des identifiants PeerJS (évite les collisions avec d'autres applis).
 export const PEER_PREFIX = 'lensfire-v1-';

@@ -27,6 +27,41 @@ function saveArena(a) {
   try { localStorage.setItem(KEY, JSON.stringify({ enc: encodeArena(a), at: Date.now() })); } catch { /* ignore */ }
 }
 
+// ---------- Bibliothèque de cartes (bases de jeu réutilisables) ----------
+// Chaque carte analysée est gardée dans le téléphone avec un nom : on peut rejouer dans le même
+// lieu sans le rescanner, ou la donner à un ami (fichier .json) qui hébergera la partie.
+// localStorage suffit : une carte encodée pèse quelques Ko (12 cartes au plus).
+const MAPS_KEY = 'lensfire.maps', MAX_MAPS = 12;
+export function listMaps() {
+  try {
+    const list = JSON.parse(localStorage.getItem(MAPS_KEY) || '[]');
+    return Array.isArray(list) ? list.filter((m) => m && m.id && m.enc && decodeArena(m.enc)) : [];
+  } catch { return []; }
+}
+function writeMaps(list) { try { localStorage.setItem(MAPS_KEY, JSON.stringify(list.slice(0, MAX_MAPS))); return true; } catch { return false; } }
+export function defaultMapName(a, at = Date.now()) {
+  const d = new Date(at);
+  return `${a.kind === 'indoor' ? 'Pièce' : 'Terrain'} ${Math.round(a.area)} m² · ${d.getDate()}/${d.getMonth() + 1}`;
+}
+const cleanName = (n) => String(n ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 40);
+/** Ajoute (ou met à jour, si id) une carte. Renvoie son id. */
+export function saveMap(a, name, id = null) {
+  const list = listMaps(), at = Date.now();
+  const rec = { id: id || `m${at.toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`, name: cleanName(name) || defaultMapName(a, at), enc: encodeArena(a), at };
+  const rest = list.filter((m) => m.id !== rec.id);
+  writeMaps([rec, ...rest]);
+  return rec.id;
+}
+export function deleteMap(id) { writeMaps(listMaps().filter((m) => m.id !== id)); }
+export function mapFileText(rec) { return JSON.stringify({ lensfireMap: 1, name: rec.name, at: rec.at, map: rec.enc }); }
+/** Lit un fichier de carte (.json exporté par le jeu). Renvoie { name, arena } ou lance une erreur claire. */
+export function parseMapFile(text) {
+  let o; try { o = JSON.parse(text); } catch { throw new Error('Ce fichier n\'est pas une carte Lensfire.'); }
+  const a = o && o.lensfireMap === 1 ? decodeArena(o.map) : null;
+  if (!a) throw new Error('Carte illisible ou d\'une version inconnue.');
+  return { name: cleanName(o.name) || defaultMapName(a), arena: a };
+}
+
 export function arenaLabel(a) {
   if (!a) return 'Aucun lieu analysé';
   return `${a.kind === 'indoor' ? 'Lieu fermé' : 'Lieu ouvert'} · ${Math.round(a.area)} m² · ${a.obs.length} obstacle${a.obs.length > 1 ? 's' : ''} · qualité ${a.quality} %`;
@@ -310,6 +345,20 @@ function qualityTips(a) {
  * Ouvre l'écran d'analyse. options.allowSkip : bouton « Jouer sans carte ».
  * Résout { arena } (carte choisie), { arena: null } (sans carte) ou null (annulé).
  */
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// Partage d'une carte : feuille de partage du téléphone (WhatsApp, mail…) si possible, sinon téléchargement.
+async function shareMap(rec) {
+  const name = `${rec.name.replace(/[^\w\- ]+/g, '').trim() || 'carte'}.lensfire.json`;
+  const file = new File([mapFileText(rec)], name, { type: 'application/json' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: `Carte Lensfire · ${rec.name}` }); return; }
+  } catch (e) { if (e?.name === 'AbortError') return; }
+  const url = URL.createObjectURL(file), link = document.createElement('a');
+  link.href = url; link.download = name; document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 export function openArenaScan({ allowSkip = true, current = null } = {}) {
   initCompass();
   return new Promise((resolve) => {
@@ -361,21 +410,28 @@ export function openArenaScan({ allowSkip = true, current = null } = {}) {
     // ----- Étape 1 : type de lieu -----
     async function chooseKind() {
       step(1); camera(false); $('.ascan-reticle').classList.add('hidden');
-      const saved = savedArena();
+      const maps = listMaps();
       panel.innerHTML = `
         <h2>Analyser le lieu</h2>
         <p class="ascan-sub">Toi seul analyses le lieu : les joueurs qui rejoignent avec le code recevront ta carte.</p>
+        ${maps.length ? `<div class="ascan-maps"><h3>Mes cartes</h3>${maps.map((m) => { const ma = decodeArena(m.enc); return `<div class="ascan-map"><button class="ascan-map-go" data-map="${m.id}"><b>${esc(m.name)}</b><small>${arenaLabel(ma)}</small></button><button class="ascan-map-ic" data-exp="${m.id}" aria-label="Partager">⇪</button><button class="ascan-map-ic" data-del="${m.id}" aria-label="Supprimer">✕</button></div>`; }).join('')}</div>` : ''}
+        <label class="link ascan-import">Importer une carte (fichier reçu d'un ami)<input type="file" accept=".json,application/json" hidden></label>
         <p class="ascan-guess">Détection en cours…</p>
         <div class="ascan-kinds">
           <button data-k="indoor"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7v9H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><b>Lieu fermé</b><small>Chambre, salon, garage, hangar</small></button>
           <button data-k="outdoor"><svg viewBox="0 0 24 24"><circle cx="17" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2 20l6-8 4 5 3-3 7 6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><b>Lieu ouvert</b><small>Rue calme, parc, terrain, plage</small></button>
         </div>
-        ${saved ? `<button class="btn" data-a="reuse">Réutiliser le dernier lieu · ${arenaLabel(saved.arena)}</button>` : ''}
         ${current ? '<button class="btn" data-a="keep">Garder la carte actuelle</button>' : ''}
         ${allowSkip ? '<button class="link" data-a="skip">Jouer sans analyser le lieu</button>' : ''}`;
       const detect = Promise.all([sampleGps(3500), xrSupported()]);
       panel.querySelectorAll('[data-k]').forEach((b) => { b.onclick = async () => { kind = b.dataset.k; b.classList.add('wait'); await detect; if (!closed) chooseMethod(); }; });
-      panel.querySelector('[data-a="reuse"]')?.addEventListener('click', () => showResult(saved.arena, true));
+      panel.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => { const m = listMaps().find((x) => x.id === b.dataset.map); if (m) showResult(decodeArena(m.enc), m); }; });
+      panel.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => { const m = maps.find((x) => x.id === b.dataset.del); if (m && confirm(`Supprimer la carte « ${m.name} » de ce téléphone ?`)) { deleteMap(m.id); chooseKind(); } }; });
+      panel.querySelectorAll('[data-exp]').forEach((b) => { b.onclick = () => { const m = maps.find((x) => x.id === b.dataset.exp); if (m) shareMap(m); }; });
+      panel.querySelector('.ascan-import input').onchange = async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        try { const r = parseMapFile(await f.slice(0, 200000).text()); showResult(r.arena, { id: null, name: r.name, imported: true }); } catch (err) { ui.flash(err.message); }
+      };
       panel.querySelector('[data-a="keep"]')?.addEventListener('click', () => finish({ arena: current }));
       panel.querySelector('[data-a="skip"]')?.addEventListener('click', () => finish({ arena: null }));
       const [g, xr] = await detect;
@@ -561,7 +617,8 @@ export function openArenaScan({ allowSkip = true, current = null } = {}) {
     }
 
     // ----- Étape 3 : carte -----
-    function showResult(a, reused = false) {
+    // reused : null (carte neuve) ou { id, name } (carte de la bibliothèque ou importée).
+    function showResult(a, reused = null) {
       step(3); camera(false); $('.ascan-reticle').classList.add('hidden');
       const tips = qualityTips(a);
       const q = a.quality, ql = q >= 70 ? 'good' : q >= 45 ? 'mid' : 'low';
@@ -570,7 +627,8 @@ export function openArenaScan({ allowSkip = true, current = null } = {}) {
       for (const [x, y] of a.poly) { const d = Math.hypot(x - (a.spot?.x || 0), y - (a.spot?.y || 0)); if (d > fd) { fd = d; far = { x, y }; } }
       const demo = far ? findPath(a, far, a.spot || { x: 0, y: 0 }) : [];
       panel.innerHTML = `
-        <h2>Ta carte${reused ? ' (dernier lieu)' : ''}</h2>
+        <h2>${reused ? 'Carte enregistrée' : 'Ta carte'}</h2>
+        <label class="ascan-name">Nom <input type="text" maxlength="40" value="${esc(reused?.name || defaultMapName(a))}"></label>
         <canvas class="ascan-plan big" width="340" height="230"></canvas>
         <div class="ascan-quality ${ql}"><span>Qualité</span><div class="ascan-bar"><i style="width:${q}%"></i></div><b>${q} %</b></div>
         <p class="ascan-sub">${arenaLabel(a)}</p>
@@ -579,7 +637,11 @@ export function openArenaScan({ allowSkip = true, current = null } = {}) {
         <div class="row"><button class="btn primary" data-a="use">Utiliser cette carte</button><button class="btn" data-a="again">Recommencer</button></div>
         <button class="link" data-a="splat">Voir le lieu en 3D (démo)</button>`;
       drawPlan(panel.querySelector('canvas'), a, { path: far ? [far, ...demo] : [] });
-      panel.querySelector('[data-a="use"]').onclick = () => { saveArena(a); finish({ arena: a }); };
+      panel.querySelector('[data-a="use"]').onclick = () => {
+        saveArena(a);
+        saveMap(a, panel.querySelector('.ascan-name input').value, reused?.id || null); // gardée comme base de jeu
+        finish({ arena: a });
+      };
       panel.querySelector('[data-a="splat"]').onclick = () => import('./splatdemo.js').then((m) => m.openSplatDemo(a));
       panel.querySelector('[data-a="again"]').onclick = () => (reused ? chooseKind() : chooseMethod());
     }

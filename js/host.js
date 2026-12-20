@@ -1,7 +1,7 @@
 // Logique de partie, exécutée uniquement sur le téléphone de l'hôte.
 // L'hôte fait autorité : PV, bouclier, éliminations, zone et classement.
 
-import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, DIFFICULTY, STORY } from './config.js';
+import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, DIFFICULTY, STORY, REMOTE_SPEED } from './config.js';
 import { decodeArena, encodeArena, spawnPoint, findPath, nearestWalkable, randomWalkable, maxAliveFor, walkable } from './arena.js';
 
 export function distanceM(a, b) {
@@ -63,6 +63,8 @@ export class HostGame {
       arena: null, arenaV: 0,
     };
     this.pos = {};
+    this.heads = {};   // cap (degrés) des joueurs à distance
+    this.mvAt = {};    // heure du dernier déplacement reçu (anti-téléportation)
     this.spots = {};   // position dans un lieu fermé (sans GPS), en m sur la carte
     this.arena = null; // carte décodée
     this.nav = new Map(); // chemins des zombies
@@ -77,7 +79,18 @@ export class HostGame {
 
   destroy() { clearInterval(this.timer); clearInterval(this.ztimer); }
 
-  push() { this.s.now = Date.now(); this.s.pos = this.pos; this.out({ t: 'state', s: this.s }); }
+  push() {
+    this.s.now = Date.now(); this.s.pos = this.pos;
+    // Position de chaque joueur sur la carte du lieu : les joueurs à distance y apparaissent
+    // en avatar chez les autres, et voient les autres chez eux.
+    if (this.arena && this.s.phase !== 'lobby' && MODES[this.s.settings.mode]?.coop) {
+      for (const id of Object.keys(this.s.players)) {
+        const p = this.s.players[id], q = this.local(id);
+        p.mx = Math.round(q.x * 100) / 100; p.my = Math.round(q.y * 100) / 100; p.mh = Math.round(this.heads[id] ?? 0);
+      }
+    }
+    this.out({ t: 'state', s: this.s });
+  }
   ev(e) { this.out({ t: 'ev', ...e }); }
 
   join(id, name, color, isHost = false) {
@@ -188,6 +201,24 @@ export class HostGame {
           this.spots[id] = { x: q.x, y: q.y };
         }
         break;
+      case 'remote':
+        // Joueur à distance : il n'est pas dans le lieu, il joue dans la carte de l'hôte (joystick).
+        if (this.s.phase === 'lobby' && !p.host) { p.remote = !!m.on; this.push(); }
+        break;
+      case 'mv': {
+        // Déplacement d'un joueur à distance : vérifié par l'hôte (vitesse, murs, meubles).
+        if (!p.remote || !this.arena || !['countdown', 'playing'].includes(this.s.phase) || !p.alive) break;
+        if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) break;
+        const now = Date.now(), prev = this.local(id);
+        const dt = Math.min(2, (now - (this.mvAt[id] || now - 250)) / 1000);
+        let { x, y } = m;
+        const d = Math.hypot(x - prev.x, y - prev.y), max = REMOTE_SPEED * 1.6 * dt + 0.3;
+        if (d > max) { x = prev.x + ((x - prev.x) / d) * max; y = prev.y + ((y - prev.y) / d) * max; }
+        const q = walkable(this.arena, x, y) ? { x, y } : nearestWalkable(this.arena, x, y);
+        this.spots[id] = { x: q.x, y: q.y }; this.mvAt[id] = now;
+        if (Number.isFinite(m.h)) this.heads[id] = ((m.h % 360) + 360) % 360;
+        break;
+      }
       case 'heal': this.onHeal(id); break;
       case 'radar': this.onRadar(id); break;
       default: break;
@@ -235,6 +266,7 @@ export class HostGame {
     s.anchor = coop && center ? { lat: center.lat, lon: center.lon } : null;
     // Lieu analysé : on garde l'ancre GPS du scan (lieu ouvert) pour que la carte tombe au bon endroit.
     if (coop && this.arena?.anchor && this.arena.kind === 'outdoor') s.anchor = { ...this.arena.anchor };
+    if (!this.arena) for (const p of Object.values(s.players)) p.remote = false; // à distance : seulement avec une carte
     s.zombies = []; s.items = []; s.wave = 0; s.zkills = 0; s.result = null;
     this.waveLeft = 0; this.nextSpawn = 0; this.nextWave = s.t0 + 3000; this.nextGround = s.t0 + ITEMS.groundEvery;
     if (team) {
@@ -510,6 +542,7 @@ export class HostGame {
   // Position d'un joueur en mètres autour de l'ancre (0,0 sans GPS).
   local(id) {
     const s = this.s, a = this.arena;
+    if (a && s.players[id]?.remote) return this.spots[id] || this.guestSpot(id);
     if (a && (a.kind === 'indoor' || !s.anchor || !this.pos[id])) {
       // Lieu fermé (ou sans GPS) : position d'alignement ; l'hôte est là où il a fini l'analyse.
       return this.spots[id] || (s.players[id]?.host ? a.spot : null) || this.guestSpot(id);

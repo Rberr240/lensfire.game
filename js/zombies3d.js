@@ -97,7 +97,7 @@ export function createZombieView(canvas) {
     renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
   } catch {
     canvas.style.display = 'none';
-    return { update: () => [], raycast: () => null, flash() {}, setVisible() {}, ready: () => false, setArena() {}, impact() {} };
+    return { update: () => [], raycast: () => null, flash() {}, setVisible() {}, ready: () => false, setArena() {}, setVirtual() {}, impact() {} };
   }
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -135,8 +135,55 @@ export function createZombieView(canvas) {
   const arenaGroup = new THREE.Group(); arenaGroup.renderOrder = -1; scene.add(arenaGroup);
   let arena = null, wallMesh = null;
   const occluderMat = new THREE.MeshBasicMaterial({ colorWrite: false });
+  // Pièce virtuelle (joueur à distance) : sol carrelé, murs à la chaux, meubles, dessinés par-dessus
+  // la caméra. Les joueurs sur place, eux, voient le vrai lieu : rien n'est dessiné pour eux.
+  let virtualOn = false, virtualGroup = null;
+  function tileTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = '#b98f5e'; g.fillRect(0, 0, 64, 64);
+    g.fillStyle = '#8a5a35'; g.fillRect(0, 0, 32, 32); g.fillRect(32, 32, 32, 32);
+    g.strokeStyle = 'rgba(30,20,10,.5)'; g.lineWidth = 2; g.strokeRect(0, 0, 64, 64);
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+  // Décalage de profondeur : les faces visibles passent devant le cache invisible des murs (même géométrie).
+  const OFFSET = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
+  function buildVirtual() {
+    if (virtualGroup) {
+      arenaGroup.remove(virtualGroup);
+      virtualGroup.traverse((o) => { o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } });
+      virtualGroup = null;
+    }
+    if (!virtualOn || !arena) return;
+    const g = new THREE.Group();
+    const shape = new THREE.Shape(arena.poly.map(([x, y]) => new THREE.Vector2(x, y)));
+    const floorGeo = new THREE.ShapeGeometry(shape); floorGeo.rotateX(-Math.PI / 2);
+    // UV en mètres : un carreau de 60 cm.
+    const pos = floorGeo.attributes.position, uv = floorGeo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / 1.2, pos.getZ(i) / 1.2);
+    const floor = new THREE.Mesh(floorGeo, new THREE.MeshLambertMaterial({ map: tileTexture(), transparent: true, opacity: 0.78, side: THREE.DoubleSide, ...OFFSET }));
+    floor.position.y = 0.005; g.add(floor);
+    const wallMat = new THREE.MeshLambertMaterial({ color: 0xe9e1d0, transparent: true, opacity: 0.88, ...OFFSET });
+    const tallMat = new THREE.MeshLambertMaterial({ color: 0xb8382c, ...OFFSET }), lowMat = new THREE.MeshLambertMaterial({ color: 0xd69a52, ...OFFSET });
+    const box = (x, y, w, d, h, r, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.rotation.y = r; m.position.set(x, h / 2, -y); g.add(m); };
+    if (arena.kind === 'indoor') {
+      for (let i = 0, j = arena.poly.length - 1; i < arena.poly.length; j = i++) {
+        const [x0, y0] = arena.poly[j], [x1, y1] = arena.poly[i];
+        const L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.05) continue;
+        box((x0 + x1) / 2, (y0 + y1) / 2, L, 0.14, 2.6, Math.atan2(y1 - y0, x1 - x0), wallMat);
+      }
+    } else {
+      // Dehors : un liseré lumineux marque le bord de la zone.
+      const pts = arena.poly.concat([arena.poly[0]]).map(([x, y]) => new THREE.Vector3(x, 0.05, -y));
+      g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x9be15d })));
+    }
+    for (const o of arena.obs) box(o.x, o.y, o.w, o.d, Math.max(0.15, o.h), o.r, o.h >= 1.2 ? tallMat : lowMat);
+    virtualGroup = g; arenaGroup.add(g);
+  }
   function setArena(a) {
     arena = a;
+    buildVirtual();
     if (wallMesh) { arenaGroup.remove(wallMesh); wallMesh.geometry.disposeBoundsTree?.(); wallMesh.geometry.dispose(); wallMesh = null; }
     if (!a) return;
     const geos = [];
@@ -267,6 +314,25 @@ export function createZombieView(canvas) {
     return { g, house: [house, roof] };
   }
 
+  // Avatars des autres joueurs (pour les joueurs à distance, et des joueurs à distance pour les autres).
+  function makeMate(color, name) {
+    const g = new THREE.Group(), col = rgb(color || [200, 200, 200]);
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.9, 4, 10), new THREE.MeshLambertMaterial({ color: col }));
+    body.position.y = 0.75; g.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), new THREE.MeshLambertMaterial({ color: 0xd9b08c }));
+    head.position.y = 1.5; g.add(head);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.08), new THREE.MeshBasicMaterial({ color: 0x9be15d }));
+    visor.position.set(0, 1.52, -0.14); g.add(visor);
+    const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+    const x = c.getContext('2d'); x.font = 'bold 34px system-ui, sans-serif'; x.textAlign = 'center';
+    x.fillStyle = 'rgba(10,11,13,.7)'; x.fillRect(0, 8, 256, 48); x.fillStyle = '#fff'; x.fillText(String(name || '').slice(0, 14), 128, 44);
+    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
+    tag.scale.set(0.9, 0.225, 1); tag.position.y = 1.95; g.add(tag);
+    scene.add(g);
+    return { g, x: null, y: null };
+  }
+  const mMap = new Map();
+
   const zMap = new Map(), iMap = new Map(), bMap = new Map();
   const st = { w: 0, h: 0, last: 0, visible: true };
   let lastZombies = [], lastItems = [];
@@ -292,6 +358,7 @@ export function createZombieView(canvas) {
   return {
     ready: () => !!template,
     setArena,
+    setVirtual(on) { if (virtualOn === !!on) return; virtualOn = !!on; buildVirtual(); },
     setVisible(v) { st.visible = v; canvas.style.opacity = v ? 1 : 0; },
 
     // Une touche visuelle immédiate quand on touche un zombie.
@@ -413,6 +480,20 @@ export function createZombieView(canvas) {
         for (const h of m.house) h.visible = d > 4;
       }
       for (const [k, m] of bMap) { if (!bseen.has(k)) { scene.remove(m.g); bMap.delete(k); } }
+
+      // Autres joueurs sur la carte (position lissée).
+      const mseen = new Set();
+      for (const p of o.mates || []) {
+        mseen.add(p.id);
+        let m = mMap.get(p.id);
+        if (!m) { m = makeMate(p.color, p.name); mMap.set(p.id, m); }
+        const k = m.x === null ? 1 : Math.min(1, dt * 6);
+        m.x = m.x === null ? p.x : m.x + (p.x - m.x) * k; m.y = m.y === null ? p.y : m.y + (p.y - m.y) * k;
+        const d = place(m.g, m.x, m.y, me);
+        m.g.rotation.y = -(p.h || 0) * RAD;
+        m.g.visible = d > 0.35;
+      }
+      for (const [k, m] of mMap) { if (!mseen.has(k)) { scene.remove(m.g); mMap.delete(k); } }
 
       // Gouttes de sang : gravité, puis elles disparaissent au sol.
       for (const d of drops) {

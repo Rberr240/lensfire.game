@@ -1,7 +1,8 @@
 // Tests de l'analyse du lieu (calculs, sans navigateur) : node --test tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aimPoint, guessKind, obstacleAt, arenaFromPoints } from '../js/scan.js';
+import { aimPoint, guessKind, obstacleAt, arenaFromPoints, mapFileText, parseMapFile, defaultMapName } from '../js/scan.js';
+import { buildArena, encodeArena, rectPoly } from '../js/arena.js';
 import { walkable, wallBetween, findPath } from '../js/arena.js';
 
 test('point visé : distance par l\'inclinaison, direction par la boussole', () => {
@@ -66,4 +67,18 @@ test('scan WebXR : les murs de la pièce ne deviennent pas des obstacles', () =>
 
 test('scan trop court → message clair', () => {
   assert.throws(() => arenaFromPoints({ pts: [{ x: 0, y: 0, z: 0, ny: 1 }], kind: 'indoor' }), /Scan trop court/);
+});
+
+
+test('carte partagée en fichier : aller-retour, fichiers invalides refusés', () => {
+  const a = buildArena({ kind: 'indoor', poly: rectPoly(4, 5), obstacles: [{ x: 1, y: 1, w: 0.8, d: 1.6, h: 0.8, r: 0 }], spot: { x: 0, y: 0 }, quality: 70, source: 'test' });
+  const txt = mapFileText({ name: 'Salon <b>Rachid</b>', at: 1, enc: encodeArena(a) });
+  const r = parseMapFile(txt);
+  assert.equal(r.name, 'Salon bRachid/b', 'nom nettoyé (pas de HTML)');
+  assert.equal(r.arena.obs.length, 1);
+  assert.ok(Math.abs(r.arena.area - a.area) < 0.01);
+  assert.throws(() => parseMapFile('pas du json'), /pas une carte/);
+  assert.throws(() => parseMapFile(JSON.stringify({ lensfireMap: 2, map: {} })), /version inconnue/);
+  assert.throws(() => parseMapFile(JSON.stringify({ lensfireMap: 1, map: { v: 1, p: [1e9] } })), /illisible/);
+  assert.match(defaultMapName(a, new Date(2026, 11, 20).getTime()), /^Pièce \d+ m² · 20\/12$/);
 });

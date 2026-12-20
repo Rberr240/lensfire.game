@@ -69,3 +69,43 @@ test('sans carte : comportement d\'avant inchangé', () => {
   assert.ok(d >= 13 && d <= 31, `distance ${d}`);
   g.destroy();
 });
+
+test('joueur à distance : seulement un invité, déplacements vérifiés par l\'hôte, visible sur la carte', async () => {
+  const { g } = game();
+  g.handle('host', { t: 'arena', arena: room() });
+  g.handle('host', { t: 'remote', on: true });
+  assert.ok(!g.s.players.host.remote, 'l\'hôte est sur place');
+  g.handle('b', { t: 'remote', on: true });
+  assert.ok(g.s.players.b.remote);
+  assert.ok(g.start(null));
+  g.s.phase = 'playing';
+  const a = g.arena;
+  const p0 = g.local('b');
+  assert.ok(walkable(a, p0.x, p0.y), 'départ sur une case libre');
+  // Déplacement normal (petit pas) : accepté.
+  g.mvAt.b = Date.now() - 250;
+  g.handle('b', { t: 'mv', x: p0.x + 0.3, y: p0.y, h: 90 });
+  assert.ok(Math.abs(g.local('b').x - (p0.x + 0.3)) < 0.01, 'petit pas accepté');
+  // Téléportation : limitée à la vitesse de marche.
+  g.mvAt.b = Date.now() - 250;
+  const before = g.local('b');
+  g.handle('b', { t: 'mv', x: 3.5, y: 2, h: 90 });
+  const after = g.local('b');
+  assert.ok(Math.hypot(after.x - before.x, after.y - before.y) < 1.2, 'pas de téléportation');
+  // Dans le meuble : ramené sur une case libre.
+  for (let i = 0; i < 30; i++) { g.mvAt.b = Date.now() - 500; g.handle('b', { t: 'mv', x: 0, y: -0.5, h: 0 }); }
+  const q = g.local('b');
+  assert.ok(walkable(a, q.x, q.y), `jamais dans un meuble (${q.x.toFixed(2)}, ${q.y.toFixed(2)})`);
+  // Valeurs folles ignorées.
+  g.handle('b', { t: 'mv', x: NaN, y: 1e9 });
+  assert.ok(walkable(a, g.local('b').x, g.local('b').y));
+  // Position publiée dans l'état pour les avatars.
+  g.push();
+  assert.equal(g.s.players.b.mx, Math.round(g.local('b').x * 100) / 100);
+  assert.equal(g.s.players.b.mh, 0);
+  // Un joueur sur place ne peut pas se déplacer au joystick.
+  const h0 = g.local('host');
+  g.handle('host', { t: 'mv', x: h0.x + 0.3, y: h0.y });
+  assert.deepEqual(g.local('host'), h0);
+  g.destroy();
+});

@@ -124,6 +124,7 @@
       <p id="dead-by"></p>
       <p class="muted" id="dead-note">Tu peux regarder la suite de la partie.</p>
     </div>
+    <div id="joy" class="joy hidden" aria-label="Joystick : avancer, reculer, pas de côté"><i></i></div>
     <div id="align-box" class="align-box hidden">
       <b>Lieu fermé : aligne-toi sur l'hôte</b>
       <p>Place-toi juste à droite de l'hôte, regarde dans la même direction que lui, puis touche « Aligné ».</p>
@@ -191,6 +192,7 @@
           <li><b>Trois modes.</b> Battle royale (le dernier en vie gagne), Capture du drapeau et Roi de la colline. Dans les deux derniers, on joue en deux équipes et on réapparaît 10 s après avoir été éliminé. Les drapeaux et la colline sont des points GPS posés dans le salon.</li>
           <li><b>Mode zombies.</b> En coopération (ou seul avec « Zombies solo »), des zombies virtuels apparaissent autour de vous dans la caméra et marchent vers le joueur le plus proche. Le bouton FEU tire, la tête compte double. Chaque zombie tué donne de l'XP, gardée dans le téléphone (niveaux). Des vagues de plus en plus grosses arrivent ; survivez jusqu'à la fin du temps. Les armes se débloquent avec le niveau : pistolet, fusil (niv. 2), fusil à pompe (niv. 3), sniper (niv. 5). Tes statistiques sont dans « Mon profil ». Sans boussole, fais glisser le doigt pour tourner la vue.</li>
           <li><b>Analyser le lieu.</b> Avant une partie zombies, celui qui lance la partie analyse le lieu : fermé (salon, garage) ou ouvert (rue calme, parc). Android : scan 3D de 30 à 60 s. iPhone : vise le pied de chaque coin de la pièce. Dehors : fais le tour de la zone à pied. Ceux qui rejoignent avec le code reçoivent la carte et n'ont rien à scanner ; dans un lieu fermé, ils se placent à droite de l'hôte et touchent « Aligné ». Les zombies contournent alors les meubles et les balles s'arrêtent sur les murs.</li>
+          <li><b>Cartes et joueurs à distance.</b> Chaque lieu analysé est gardé dans le téléphone comme une carte de jeu, avec un nom : « Mes cartes » permet d'y rejouer sans rescanner, et ⇪ l'envoie à un ami. Un ami qui n'est pas sur place rejoint avec le code et coche « Je joue à distance » : il voit la pièce de l'hôte en 3D par-dessus sa caméra, regarde autour en tournant son téléphone et se déplace au joystick (avancer, reculer, pas de côté), sans traverser les murs. Les autres le voient en avatar.</li>
           <li><b>Objets et missions.</b> Munitions, trousses de soin, boucliers et cristaux d'XP tombent des zombies ou apparaissent au sol : marche dessus, ou vise-les à moins de 12 m et touche « Ramasser ». Une mission (par exemple « Tue 10 zombies ») s'affiche en haut et rapporte un bonus d'XP.</li>
           <li><b>Histoire.</b> Un virus s'est répandu au Maroc. Des missions secrètes, cachées dans le mode zombies, débloquent les chapitres de l'histoire. Ils restent lisibles depuis l'accueil (« Histoire »).</li>
           <li><b>Ta base.</b> Dans le salon ou en jeu, pose ta base à l'endroit où tu es : le téléphone la garde en mémoire d'une partie à l'autre. En mode zombies, rester à moins de 12 m de ta base soigne et recharge les munitions.</li>
@@ -322,6 +324,7 @@
           <canvas id="arena-mini" width="300" height="140" class="hidden"></canvas>
           <p id="arena-status" class="note"></p>
           <button id="btn-arena" class="btn primary"><svg viewBox="0 0 24 24"><use href="#i-scan"/></svg><span id="btn-arena-text">Analyser le lieu</span></button>
+          <label id="remote-row" class="remote-row hidden"><input type="checkbox" id="in-remote"><span><b>Je joue à distance</b><small>Je ne suis pas dans ce lieu : je joue dans la carte de l'hôte, caméra allumée, avec un joystick pour avancer et reculer.</small></span></label>
         </div>
 
         <div id="base-box">
