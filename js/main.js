@@ -12,7 +12,7 @@ import { attachVoice, detachVoice, startMic, setMuted, syncVoice, resumeAudio, s
 import { createWeaponView } from './weapon3d.js';
 import { story, INTRO, CHAPTERS, storyHtml } from './story.js';
 import { playCinematic } from './cinematic.js';
-import { openArenaScan, arenaLabel } from './scan.js';
+import { openArenaScan, arenaLabel, savedArena } from './scan.js';
 import { decodeArena, encodeArena, nearestWalkable } from './arena.js';
 import { drawMinimap, drawRadarMarkers } from './radar.js';
 
@@ -70,6 +70,8 @@ const local = {
   zscreen: [], meLocal: null, aimItem: null, lastGroan: 0, xpShown: 0,
   arena: null, arenaV: -1, spot: null, // carte du lieu reçue de l'hôte, ma position d'alignement (lieu fermé)
 };
+// Accès en lecture pour les tests automatisés (comme window.__lensfireDemo).
+window.__lensfire = { local, get session() { return session; }, get zombieView() { return zombieView; }, get state() { return state; } };
 
 const hostNow = () => Date.now() + local.clockOffset;
 const myId = () => (training ? 'me' : session?.id);
@@ -402,6 +404,10 @@ document.querySelector('#screen-story .back').onclick = () => show('home');
 
 // ---------- Guide du test dehors ----------
 const TESTS = [
+  { k: 'scanin', t: 'Analyser un lieu fermé (salon, garage)', d: 'Zombies solo → Lieu fermé. Android : « Scanner en 3D », balaie le sol puis le bas des murs 30 à 60 s. iPhone : « Viser », touche « Coin » sur chaque coin au ras du sol, puis « Obstacle » sur les meubles. La carte ressemble à la pièce ? Qualité affichée ?' },
+  { k: 'scanout', t: 'Analyser un lieu ouvert (rue calme, parc)', d: 'Lieu ouvert → « Faire le tour à pied » (marche le long du bord, GPS) ou « Zone ronde ». La surface affichée est à peu près juste ?' },
+  { k: 'guest', t: 'Invité sans scan', d: 'L\'hôte analyse le lieu dans le salon, l\'ami rejoint avec le code : il voit « Carte reçue de l\'hôte » et n\'a rien à scanner. Au départ, il se place à droite de l\'hôte et touche « Aligné ».' },
+  { k: 'walls', t: 'Zombies et murs', d: 'Les zombies contournent le canapé au lieu de le traverser ? Un zombie derrière un mur est caché ? Tirer sur un mur fait des étincelles et ne tue pas le zombie derrière ?' },
   { k: 'solo', t: 'Zombies solo, chacun 2 min', d: 'Les zombies restent à peu près à leur place quand tu tournes sur toi ? Ils marchent vers toi ? Le bouton FEU les touche ?' },
   { k: 'coop', t: 'Zombies en coopération à 2–4', d: 'Créer une partie, mode « Zombies · coopération ». Tout le monde voit les zombies au même endroit (montrez-vous un zombie du doigt) ?' },
   { k: 'kill', t: 'Tuer des zombies, gagner de l\'XP', d: 'Tête ×2, barre d\'XP qui avance, mission « Tue 10 zombies » qui progresse, niveau gagné.' },
@@ -1820,7 +1826,10 @@ $('btn-again').onclick = () => {
 $('btn-end-quit').onclick = () => { closeSession(); state = null; local.phase = null; renderProfile(); show('home'); };
 
 // ---------- Démarrage ----------
-if (params.has('demo')) {
+if (params.get('demo') === 'splat') {
+  // Démo « lieu scanné » (Spark) : dernier lieu analysé, sinon une pièce d'exemple.
+  import('./splatdemo.js').then((m) => { const s = savedArena(); m.openSplatDemo(s?.arena || null); });
+} else if (params.has('demo')) {
   // Mode démo (captures d'écran, test de l'interface sans caméra) : voir js/demo.js
   import('./demo.js').then((m) => m.runDemo(params.get('demo'), {
     local, me, show, startGame, onState, onEvent, enterLobby, tryFire, applyAim, switchWeapon,

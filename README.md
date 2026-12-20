@@ -251,6 +251,15 @@ Choisis **Zombies · coopération** dans le salon (l'hôte peut lancer seul), ou
 - **Armes réalistes (mode zombies).** Pistolet, fusil d'assaut, fusil à pompe (8 plombs, dégâts qui baissent avec la distance) et sniper à verrou, modélisés directement en code (`js/guns.js`, matériaux PBR, éclairage d'environnement). Recul à ressort, flash et fumée, douilles éjectées, culasse/pompe/verrou animés, chargeur qui tombe au rechargement, sons détaillés (chargeur sorti, inséré, culasse). Débloquées avec le niveau : pistolet (1), fusil (2), fusil à pompe (3), sniper (5) (`WEAPON_UNLOCK`).
 - **Tableau de bord.** « Mon profil » sur l'accueil (ou toucher la ligne de profil) : niveau, rang, barre d'XP, zombies tués, tirs à la tête, précision, record de vague, missions, parties, temps de jeu, armes (débloquées ou niveau requis), chapitres de l'histoire et base.
 - **Sans boussole.** Si le téléphone n'envoie pas d'orientation (ordinateur, capteur bloqué), on tourne la vue en faisant glisser le doigt ; un toucher court tire. Le GPS est lissé (zone morte et filtre selon la précision).
+- **Analyser le lieu (v1.6, l'hôte seulement).** Avant une partie zombies, celui qui lance la partie analyse le lieu ; ceux qui rejoignent avec le code reçoivent sa carte et ne scannent rien. Écran en 3 étapes (`js/scan.js`) :
+  1. **Lieu** : fermé ou ouvert, deviné par la précision GPS (bonne → dehors, mauvaise ou absente → dedans) et confirmé par le joueur.
+  2. **Analyse** : *Android* (WebXR `immersive-ar` + `hit-test`) : scan 3D de 30 à 60 s, plusieurs rayons par image, sol, murs et meubles en points 3D, plans détectés si le téléphone le permet, toucher l'écran pour marquer un meuble. *iPhone et autres* (pas de WebXR AR dans Safari) : visée guidée à la boussole (on vise le pied de chaque coin, la distance vient de l'inclinaison du téléphone), ou dimensions de la pièce. *Dehors* : tour de la zone à pied au GPS, ou zone ronde de 10 à 60 m.
+  3. **Carte** : plan avec le chemin d'un zombie, qualité en %, conseils, « Recommencer », « Voir le lieu en 3D ».
+- **Carte simplifiée** (`js/arena.js`, testée dans `tests/`) : contour, obstacles en boîtes (hauteur → bas ou haut), grille de navigation (0,25 m dedans, 0,5–1 m dehors). Envoyée aux invités en JSON compact versionné (`v`, valeurs vérifiées et bornées), la grille est recalculée chez eux.
+- **Invités et alignement.** Dans un lieu fermé, le GPS est trop imprécis : chaque invité se place juste à droite de l'hôte, regarde dans la même direction et touche **Aligné**. Dehors, le GPS place chacun.
+- **Zombies sur la carte.** Apparition hors de vue des joueurs et dans la zone ; chemin A* (8 directions, sans couper les coins, lissé) qui contourne les meubles ; zombies cachés derrière un grand meuble ou un mur ; balles arrêtées par les murs (étincelles, son de ricochet) grâce à three-mesh-bvh ; nombre de zombies selon la surface ; minimap avec le contour et les obstacles.
+- **Démo lieu scanné :** `?demo=splat` (ou « Voir le lieu en 3D » après une analyse) affiche le lieu en splats gaussiens avec [Spark](https://github.com/sparkjsdev/spark), chargé seulement à ce moment-là. « Ouvrir mon scan » lit un fichier `.ply` / `.spz` / `.splat` exporté d'une appli de scan, sans l'envoyer nulle part.
+- **Design « Jour zéro ».** Palette nuit marocaine (fond #0a0b0d, chaux, rouge #e0453a, ocre #e0a458, vert toxique #9be15d), motif khatam en fond, logo SVG, titres condensés en capitales, contrastes forts pour le plein soleil.
 - **Démo sans caméra :** `?demo=zombies` lance une vraie partie locale sur un décor peint (utile sur ordinateur).
 
 Réglages dans `js/config.js`, section « ÉQUILIBRAGE DU MODE ZOMBIES » : `ZOMBIE`, `DIFFICULTY` (Facile / Normal / Difficile, choisi par l'hôte dans le salon), `ITEMS`, `MISSIONS`, `BASE`, `GPS_FILTER` (points GPS trop imprécis ignorés).
@@ -261,7 +270,7 @@ Sur l'accueil, **Test dehors** ouvre un guide :
 
 1. **Vérifier mon téléphone** : HTTPS, caméra arrière, précision GPS, boussole, 3D, micro, vibrations, avec la solution en cas de problème.
 2. **Avant de sortir** : batterie, écouteurs, lieu dégagé, même réseau.
-3. **Liste de 11 tests** à cocher (zombies solo, coopération, XP, objets, base, histoire, chat/voix, sons, difficulté, battle royale, batterie) et une zone de remarques, gardées dans le téléphone.
+3. **Liste de 15 tests** à cocher (analyse d'un lieu fermé, d'un lieu ouvert, invité sans scan, zombies et murs, zombies solo, coopération, XP, objets, base, histoire, chat/voix, sons, difficulté, battle royale, batterie) et une zone de remarques, gardées dans le téléphone.
 4. **Copier le rapport** : résultats + appareil + remarques, à coller dans un message.
 
 ## Sécurité et bon sens
@@ -280,5 +289,10 @@ Contenus tiers embarqués :
 - Armes 3D : modélisées par le code de ce fork (`js/guns.js`), sans fichier tiers. Les anciens modèles [Blaster Kit](https://kenney.nl/assets/blaster-kit) de Kenney (domaine public, CC0) restent dans `assets/models/` mais ne sont plus affichés.
 - Modèle 3D du zombie : [Graveyard Kit](https://kenney.nl/assets/graveyard-kit) de Kenney, domaine public (CC0), dans `assets/models/zombie/` (voir `assets/models/CREDITS.md`).
 - Sons : générés par le code (`js/audio.js`), aucun fichier audio tiers.
+- [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) 0.10.1 (MIT, Garrett Johnson), dans `vendor/three-mesh-bvh/` : lancer de rayons rapide contre les murs.
+- [Spark](https://github.com/sparkjsdev/spark) 2.4.0 (MIT, World Labs), dans `vendor/spark/` : rendu des splats gaussiens de la démo lieu scanné.
+- `vendor/three/addons/postprocessing/Pass.js`, tiré de three.js 0.187.0 (MIT), dont Spark a besoin.
+
+Tests automatiques : `npm test` (Node 20+, aucune dépendance à installer).
 
 Jeu original : [Lensfire](https://github.com/MonsieurIpip/lensfire) © 2026 MonsieurIpip, licence MIT. Le mode zombies de ce fork est distribué sous la même licence.

@@ -576,9 +576,11 @@ export function openArenaScan({ allowSkip = true, current = null } = {}) {
         <p class="ascan-sub">${arenaLabel(a)}</p>
         <ul class="ascan-tips">${tips.map((t) => `<li>${t}</li>`).join('')}</ul>
         <p class="ascan-legend"><i class="g"></i>zone libre <i class="r"></i>mur, grand obstacle <i class="o"></i>obstacle bas <i class="b"></i>toi</p>
-        <div class="row"><button class="btn primary" data-a="use">Utiliser cette carte</button><button class="btn" data-a="again">Recommencer</button></div>`;
+        <div class="row"><button class="btn primary" data-a="use">Utiliser cette carte</button><button class="btn" data-a="again">Recommencer</button></div>
+        <button class="link" data-a="splat">Voir le lieu en 3D (démo)</button>`;
       drawPlan(panel.querySelector('canvas'), a, { path: far ? [far, ...demo] : [] });
       panel.querySelector('[data-a="use"]').onclick = () => { saveArena(a); finish({ arena: a }); };
+      panel.querySelector('[data-a="splat"]').onclick = () => import('./splatdemo.js').then((m) => m.openSplatDemo(a));
       panel.querySelector('[data-a="again"]').onclick = () => (reused ? chooseKind() : chooseMethod());
     }
 
