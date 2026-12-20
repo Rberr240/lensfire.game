@@ -37,8 +37,14 @@ export const WEAPONS = {
   pistol: { name: 'Pistolet', dmg: 14, mag: 12, reserve: Infinity, rate: 260, reload: 1200, auto: false, spread: 0.012, zoom: 1.3, scope: false, sound: 'pistol' },
   rifle: { name: 'Fusil', dmg: 10, mag: 30, reserve: 90, rate: 110, reload: 2000, auto: true, spread: 0.028, zoom: 1.6, scope: false, sound: 'rifle' },
   sniper: { name: 'Sniper', dmg: 60, mag: 5, reserve: 15, rate: 1300, reload: 2800, auto: false, spread: 0.06, zoom: 3.5, scope: true, sound: 'sniper' },
+  // Mode zombies uniquement : 8 plombs, très fort de près, faible de loin.
+  shotgun: { name: 'Fusil à pompe', dmg: 9, pellets: 8, falloff: [6, 22], mag: 6, reserve: 24, rate: 900, reload: 2600, auto: false, spread: 0.075, zoom: 1.3, scope: false, sound: 'shotgun', coopOnly: true },
 };
+// Ordre du bouton « changer d'arme » (PvP : les 3 armes d'origine).
 export const WEAPON_ORDER = ['rifle', 'sniper', 'pistol'];
+// Mode zombies : ordre et niveau requis pour débloquer chaque arme (XP gardée dans le téléphone).
+export const COOP_WEAPON_ORDER = ['pistol', 'rifle', 'shotgun', 'sniper'];
+export const WEAPON_UNLOCK = { pistol: 1, rifle: 2, shotgun: 3, sniper: 5 };
 
 export const HIT_MULT = { head: 2, torso: 1, limb: 0.6 };
 
@@ -49,9 +55,9 @@ export const RULES = {
   healsStart: 2,
   healsMax: 3,
   killShield: 25,        // bouclier rendu par élimination
-  killAmmo: { rifle: 30, sniper: 3 },
+  killAmmo: { rifle: 30, sniper: 3, shotgun: 6 },
   supplyEvery: 90000,    // ravitaillement général
-  supplyAmmo: { rifle: 30, sniper: 3 },
+  supplyAmmo: { rifle: 30, sniper: 3, shotgun: 6 },
   zoneMin: 12,           // rayon final de la zone (m)
   zoneDps: 5,
   stormDps: 4,
@@ -88,7 +94,7 @@ export const DIFFICULTY = {
 
 // Positions GPS trop imprécises ignorées (m). Dehors, la précision habituelle
 // est de 3 à 15 m ; à l'intérieur, souvent plus de 50 m.
-export const GPS_FILTER = { maxAccuracy: 45 };
+export const GPS_FILTER = { maxAccuracy: 45, deadZone: 2.5 };
 
 // Mode zombies. Les positions sont en mètres autour du point de départ de
 // l'hôte (GPS). Sans GPS, tous les joueurs sont considérés au même point.
@@ -125,7 +131,7 @@ export const ITEMS = {
   life: 75000,           // ms avant disparition
   max: 8,
   kinds: {
-    ammo: { name: 'Munitions', color: [255, 194, 71], ammo: { rifle: 30, sniper: 3 } },
+    ammo: { name: 'Munitions', color: [255, 194, 71], ammo: { rifle: 30, sniper: 3, shotgun: 6 } },
     medkit: { name: 'Trousse de soin', color: [61, 220, 132], hp: 35 },
     shield: { name: 'Bouclier', color: [74, 168, 255], shield: 25 },
     xp: { name: 'Cristal d\'XP', color: [200, 110, 255], xp: 25 },
@@ -153,7 +159,7 @@ export const BASE = {
   radius: 12,            // m : on est « à la base » en dessous de cette distance
   healPerSec: 3,         // PV rendus par seconde à la base (mode zombies)
   ammoEvery: 30000,      // ms entre deux recharges de munitions à la base
-  ammo: { rifle: 30, sniper: 3 },
+  ammo: { rifle: 30, sniper: 3, shotgun: 6 },
 };
 
 export const TEAMS = [

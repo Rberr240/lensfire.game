@@ -476,3 +476,11 @@ body.dead #btn-fire { display: none; }
 .story-list button { width: 100%; text-align: left; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .05); color: inherit; font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
 .story-list button small { opacity: .75; font-size: .82rem; }
 .story-list button:disabled { cursor: default; opacity: .6; }
+
+/* ---------- Mode zombies : image « film » ---------- */
+body.coop #video, body.coop #demo-bg { filter: contrast(1.12) saturate(.72) brightness(.9) sepia(.08) hue-rotate(-8deg); }
+body.coop:not(.low-hp) #vignette { background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, .55) 100%); }
+#grain { position: absolute; inset: -50%; pointer-events: none; opacity: 0; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+body.coop #grain { opacity: .09; animation: grain .5s steps(4) infinite; }
+@keyframes grain { 0% { transform: translate(0, 0); } 25% { transform: translate(-5%, 3%); } 50% { transform: translate(4%, -4%); } 75% { transform: translate(-3%, -2%); } 100% { transform: translate(0, 0); } }
+@media (prefers-reduced-motion: reduce) { body.coop #grain { animation: none; } }

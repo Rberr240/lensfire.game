@@ -1,12 +1,12 @@
 // Lensfire : interface, boucle de jeu et HUD.
 
-import { WEAPONS, WEAPON_ORDER, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, levelOf, xpForLevel, DIFFICULTY, GPS_FILTER } from './config.js';
+import { WEAPONS, WEAPON_ORDER, COOP_WEAPON_ORDER, WEAPON_UNLOCK, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, levelOf, xpForLevel, DIFFICULTY, GPS_FILTER } from './config.js';
 import { PALETTE, css, colorDist, matchPlayer } from './color.js';
 import { unlockAudio, play, buzz } from './audio.js';
 import { initVision, visionReady, detect, hitTest, scanOutfit, voteIdentity } from './vision.js';
 import { hostSession, joinSession, normCode, localSession } from './net.js';
 import { distanceM, bearingDeg, zoneRadius, isTeamMode, isCoop, toLocal } from './host.js';
-import { initCompass, getHeading, getPitch } from './compass.js';
+import { initCompass, getHeading, getPitch, sensorLive, nudgeHeading } from './compass.js';
 import { createZombieView } from './zombies3d.js';
 import { attachVoice, detachVoice, startMic, setMuted, syncVoice, resumeAudio, status as voiceStatus } from './voice.js';
 import { createWeaponView } from './weapon3d.js';
@@ -293,6 +293,7 @@ $('btn-training').onclick = () => {
 // Zombies en solo : partie locale, sans réseau.
 $('btn-zombie-solo').onclick = async () => {
   unlockAudio(); initCompass(); const name = readName(); if (!name) return;
+  zombieView ||= createZombieView($('zombie-canvas')); // précharge le modèle 3D pendant l'intro
   await maybeIntro();
   goFullscreen(); loading('Position GPS…');
   const s = localSession(name, me.color);
@@ -506,6 +507,7 @@ function renderLobby() {
   $('field-zone').classList.toggle('hidden', teamMode() || coopMode());
   $('field-diff').classList.toggle('hidden', !coopMode());
   // Premier passage dans un salon en mode zombies : l'intro de l'histoire.
+  if (coopMode()) zombieView ||= createZombieView($('zombie-canvas'));
   if (coopMode() && !story.introSeen) maybeIntro();
   if (session.isHost && st.diff && $('set-diff').value !== st.diff) $('set-diff').value = st.diff;
   // Si l'hôte a enregistré ma tenue (scannée par un autre joueur), je la garde.
@@ -770,7 +772,8 @@ function gainXp(amount) {
   const after = levelOf(profile.xp);
   if (after > before) {
     play('levelup'); buzz([80, 50, 80, 50, 200]);
-    toast(`Niveau ${after} atteint !`, 2600);
+    const gun = Object.keys(WEAPON_UNLOCK).find((k) => WEAPON_UNLOCK[k] > before && WEAPON_UNLOCK[k] <= after);
+    toast(gun ? `Niveau ${after} atteint ! Nouvelle arme : ${WEAPONS[gun].name}` : `Niveau ${after} atteint !`, 3200);
     restartAnim($('xp-row'), 'up');
   }
   renderXp();
@@ -793,7 +796,7 @@ function onZombieEvent(ev, id, nm) {
       play('supply'); toast(`Vague ${ev.n} repoussée · prochaine dans ${Math.round(ZOMBIE.wavePause / 1000)} s`, 2600);
       return true;
     case 'zhurt':
-      if (ev.by !== id) zombieView?.flash(ev.zid);
+      if (ev.by !== id) zombieView?.flash(ev.zid, ev.head);
       return true;
     case 'zattack':
       spatial('zattack', ev.zid);
@@ -867,7 +870,7 @@ function addAmmo(pack) {
 // ---------- Partie ----------
 async function startGame() {
   local.inGame = true;
-  local.weapon = 'rifle'; local.aiming = false; local.firing = false; local.reloading = false;
+  local.weapon = coopMode() ? weaponOrder().at(Math.min(1, weaponOrder().length - 1)) : 'rifle'; local.aiming = false; local.firing = false; local.reloading = false;
   local.lastShot = 0; local.healStart = 0; local.bodies = []; local.score = 0; local.lastCount = null;
   for (const [k, w] of Object.entries(WEAPONS)) { local.ammo[k] = w.mag; local.reserve[k] = training ? Infinity : w.reserve; }
   document.body.classList.add('in-game');
@@ -902,7 +905,7 @@ async function startGame() {
         // Point trop imprécis (intérieur, immeubles) : ignoré si on a déjà mieux.
         myAccuracy = p.coords.accuracy;
         if (myPos && p.coords.accuracy > GPS_FILTER.maxAccuracy) return;
-        myPos = { lat: p.coords.latitude, lon: p.coords.longitude };
+        myPos = smoothGps(myPos, { lat: p.coords.latitude, lon: p.coords.longitude }, p.coords.accuracy);
       },
       () => {}, { enableHighAccuracy: true, maximumAge: 2000 },
     );
@@ -910,7 +913,10 @@ async function startGame() {
   if (coop && !local.fakeBodies) {
     // Sans boussole, les zombies ne peuvent pas suivre les mouvements du téléphone.
     setTimeout(() => {
-      if (local.inGame && coopMode() && getHeading() === null) toast('Boussole indisponible : autorise « Mouvement et orientation » dans le navigateur, puis recharge.', 5000);
+      if (local.inGame && coopMode() && !sensorLive()) {
+        nudgeHeading(0, 0); // vue au doigt, en attendant le capteur
+        toast('Boussole indisponible : fais glisser ton doigt sur l\'écran pour tourner la vue. Sur iPhone, autorise « Mouvement et orientation » puis recharge.', 6000);
+      }
     }, 4000);
   }
   if (local.fakeBodies) return; // mode démo : pas de caméra
@@ -978,7 +984,7 @@ function startReload() {
   if (local.reloading || local.ammo[k] >= w.mag || local.reserve[k] <= 0 || !canPlay()) return;
   local.reloading = true; local.reloadStart = performance.now(); local.reloadUntil = local.reloadStart + w.reload;
   local.healStart = 0;
-  weaponView?.setReloading(true); play('reload');
+  weaponView?.setReloading(true, w.reload); reloadSounds(k, w.reload, local.reloadStart);
   if (local.aiming && w.scope) { local.aiming = false; applyAim(); }
 }
 
@@ -987,14 +993,32 @@ function finishReload() {
   const n = Math.min(w.mag - local.ammo[k], local.reserve[k]);
   local.ammo[k] += n; local.reserve[k] -= n;
   local.reloading = false;
-  weaponView?.setReloading(false); play('reload'); renderAmmo();
+  weaponView?.setReloading(false); renderAmmo();
+}
+
+// Sons du rechargement, calés sur l'animation (chargeur dehors, dedans, armement).
+function reloadSounds(k, ms, startedAt) {
+  const steps = k === 'shotgun' ? [[0.25, 'shell'], [0.45, 'shell'], [0.65, 'shell'], [0.84, 'pump']]
+    : k === 'sniper' ? [[0.22, 'magout'], [0.6, 'magin'], [0.8, 'bolt']]
+      : [[0.2, 'magout'], [0.58, 'magin'], [0.84, k === 'pistol' ? 'slide' : 'rack']];
+  for (const [f, name] of steps) {
+    setTimeout(() => { if (local.reloading && local.reloadStart === startedAt) play(name); }, f * ms);
+  }
+}
+
+// Armes disponibles : en mode zombies, débloquées selon le niveau du profil.
+function weaponOrder() {
+  if (!coopMode()) return WEAPON_ORDER;
+  const L = levelOf(profile.xp);
+  return COOP_WEAPON_ORDER.filter((k) => (WEAPON_UNLOCK[k] ?? 1) <= L);
 }
 
 function switchWeapon() {
   if (!local.inGame) return;
   local.reloading = false; weaponView?.setReloading(false);
   local.aiming = false; local.healStart = 0;
-  local.weapon = WEAPON_ORDER[(WEAPON_ORDER.indexOf(local.weapon) + 1) % WEAPON_ORDER.length];
+  const order = weaponOrder();
+  local.weapon = order[(order.indexOf(local.weapon) + 1) % order.length];
   weaponView?.swap(); play('swap');
   applyWeapon();
   local.lastShot = performance.now() - WEAPONS[local.weapon].rate + 300; // court délai après changement
@@ -1027,15 +1051,18 @@ function tryFire() {
   local.lastShot = now; local.healStart = 0;
   local.ammo[k]--; renderAmmo();
   $('tap-hint').classList.add('gone');
-  play(w.sound); buzz(w.scope ? 80 : 25);
-  weaponView?.fire(w.scope ? 1.5 : w.auto ? 0.6 : 1);
+  play(w.sound); buzz(w.pellets ? 90 : w.scope ? 80 : 25);
+  if (k === 'shotgun') setTimeout(() => play('pump'), 260);
+  if (k === 'sniper') setTimeout(() => play('bolt'), 280);
+  weaponView?.fire(1);
   const ch = $('crosshair'); ch.classList.add('kick'); setTimeout(() => ch.classList.remove('kick'), 90);
 
   const { w: vw, h: vh } = local.frame;
   const spread = (local.aiming ? (w.scope ? 0 : w.spread * 0.5) : w.spread) * vh;
   const ang = Math.random() * Math.PI * 2, rad = Math.sqrt(Math.random()) * spread;
   if (coopMode()) {
-    fireAtZombies(vw / 2 + Math.cos(ang) * rad, vh / 2 + Math.sin(ang) * rad, k, w);
+    if (w.pellets) fireShotgun(vw, vh, spread, k, w);
+    else fireAtZombies(vw / 2 + Math.cos(ang) * rad, vh / 2 + Math.sin(ang) * rad, k, w);
     if (local.ammo[k] === 0) startReload();
     return;
   }
@@ -1076,19 +1103,58 @@ function fireAtZombies(fx, fy, k, w) {
   const head = hit.head;
   const dmg = Math.round(w.dmg * (head ? HIT_MULT.head : HIT_MULT.torso));
   session?.send({ t: 'zhit', zid: hit.id, dmg, head, weapon: k });
-  zombieView.flash(hit.id);
+  zombieView.flash(hit.id, head);
   flashHit(head ? 'head' : ''); play('zhit'); if (head) play('head'); floater(dmg, head);
+}
+
+// Fusil à pompe : plusieurs plombs, dégâts additionnés par zombie, baisse avec la distance.
+function fireShotgun(vw, vh, spread, k, w) {
+  if (!zombieView) return;
+  const per = new Map();
+  for (let i = 0; i < w.pellets; i++) {
+    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
+    const hit = zombieView.raycast(...frameToNdc(vw / 2 + Math.cos(a) * r, vh / 2 + Math.sin(a) * r), { items: false });
+    if (!hit) continue;
+    const [near, far] = w.falloff;
+    const f = hit.t <= near ? 1 : hit.t >= far ? 0.25 : 1 - 0.75 * ((hit.t - near) / (far - near));
+    const cur = per.get(hit.id) || { dmg: 0, head: false };
+    cur.dmg += w.dmg * f * (hit.head ? HIT_MULT.head : 1); cur.head ||= hit.head;
+    per.set(hit.id, cur);
+  }
+  for (const [zid, { dmg, head }] of per) {
+    const d = Math.max(1, Math.round(dmg));
+    session?.send({ t: 'zhit', zid, dmg: d, head, weapon: k });
+    zombieView.flash(zid, head); floater(d, head);
+  }
+  if (per.size) { const head = [...per.values()].some((x) => x.head); flashHit(head ? 'head' : ''); play('zhit'); if (head) play('head'); }
 }
 
 // Tir : toucher l'écran n'importe où (hors boutons). Rester appuyé = tir auto.
 const stage = $('stage');
+// Sans boussole (mode zombies) : glisser le doigt tourne la vue, un toucher bref tire.
+const dragLook = () => coopMode() && local.inGame && !sensorLive();
+let drag = null;
 stage.addEventListener('pointerdown', (e) => {
   if (e.target.closest('button, input, form, #chat-box')) return;
   e.preventDefault();
   unlockAudio();
+  if (dragLook()) { drag = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId }; return; }
   local.firing = true; tryFire();
 });
-for (const evName of ['pointerup', 'pointercancel', 'pointerleave']) stage.addEventListener(evName, () => { local.firing = false; });
+stage.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 10) return;
+  drag.moved = true; drag.x = e.clientX; drag.y = e.clientY;
+  const degPerPx = CAMERA_HFOV / Math.max(1, stage.clientWidth);
+  nudgeHeading(-dx * degPerPx, dy * degPerPx);
+});
+for (const evName of ['pointerup', 'pointercancel', 'pointerleave']) {
+  stage.addEventListener(evName, (e) => {
+    if (drag && evName === 'pointerup' && !drag.moved) tryFire();
+    drag = null; local.firing = false;
+  });
+}
 stage.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // Bouton de tir dédié (appui long = rafale avec le fusil).
@@ -1395,6 +1461,17 @@ function relMarks() {
   for (const z of state.zombies || []) if (!z.dead) out.push({ e: z.x - m.x, n: z.y - m.y, color: '#ff3b4e', big: z.kind === 'brute' });
   for (const it of state.items || []) out.push({ e: it.x - m.x, n: it.y - m.y, color: css(ITEMS.kinds[it.kind]?.color || [255, 255, 255]), shape: 'square' });
   return out;
+}
+
+// Lissage du GPS : on ignore les petits sauts (bruit, souvent 2–5 m à l'arrêt)
+// et on suit les vrais déplacements, plus vite quand la mesure est précise.
+function smoothGps(prev, next, acc = 10) {
+  if (!prev) return next;
+  const d = distanceM(prev, next);
+  if (d < Math.min(GPS_FILTER.deadZone, acc * 0.4)) return prev;
+  if (d > 60) return next; // vrai saut (réacquisition) : on suit tout de suite
+  const k = Math.max(0.2, Math.min(0.7, 6 / Math.max(acc, 4)));
+  return { lat: prev.lat + (next.lat - prev.lat) * k, lon: prev.lon + (next.lon - prev.lon) * k };
 }
 
 // Ma position en mètres autour de l'ancre de l'hôte, lissée (le GPS saute).

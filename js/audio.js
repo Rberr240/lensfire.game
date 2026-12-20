@@ -5,6 +5,26 @@
 let ctx = null;
 let noiseBuf = null;
 let dest = null; // nœud de sortie du son en cours (volume / panoramique)
+let wet = null;  // envoi vers l'écho (réverbération extérieure générée)
+
+// Réponse impulsionnelle synthétique : bruit qui décroît (écho de plein air).
+function makeReverb() {
+  const len = Math.floor(ctx.sampleRate * 1.6);
+  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      // Quelques réflexions marquées (bâtiments) puis une queue diffuse.
+      const slap = (i > ctx.sampleRate * 0.09 && i < ctx.sampleRate * 0.1) || (i > ctx.sampleRate * 0.21 && i < ctx.sampleRate * 0.215) ? 0.6 : 0;
+      d[i] = (Math.random() * 2 - 1) * (Math.pow(1 - t, 3.2) * 0.5 + slap * (1 - t));
+    }
+  }
+  const conv = ctx.createConvolver(); conv.buffer = buf;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200;
+  wet = ctx.createGain(); wet.gain.value = 0.55;
+  wet.connect(lp).connect(conv).connect(ctx.destination);
+}
 
 export function unlockAudio() {
   try {
@@ -13,6 +33,7 @@ export function unlockAudio() {
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      try { makeReverb(); } catch { wet = null; }
     }
     if (ctx.state === 'suspended') ctx.resume();
   } catch { /* pas de son, tant pis */ }
@@ -44,6 +65,25 @@ function growl(f0, dur, gain, delay = 0) {
   o.start(t); lfo.start(t); o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
 }
 
+// Bruit filtré avec retard et envoi vers l'écho (send : 0 à 1).
+function burst(dur, freq, gain, type = 'lowpass', delay = 0, send = 0, q = 0.7) {
+  const src = ctx.createBufferSource(); src.buffer = noiseBuf;
+  const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+  const g = ctx.createGain(); const t = ctx.currentTime + delay;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f).connect(g).connect(dest || ctx.destination);
+  if (send && wet) { const s2 = ctx.createGain(); s2.gain.value = send; g.connect(s2).connect(wet); }
+  src.start(t, Math.random() * 0.5, dur + 0.05);
+}
+// Coup de feu : claquement supersonique, corps, souffle grave, écho.
+function gunshot({ crack = 0.5, body = 0.6, low = 0.6, lowF = 110, len = 0.18, send = 0.7, tail = 1 }) {
+  burst(0.035, 3800, crack, 'highpass', 0, send * 0.6);
+  burst(len, 1400, body, 'lowpass', 0.002, send);
+  burst(len * 1.6 * tail, 380, body * 0.8, 'lowpass', 0.004, send);
+  tone(lowF, 38, len * 1.4, low, 'sine');
+}
+function click(freq, gain, delay = 0) { burst(0.025, freq, gain, 'bandpass', delay, 0, 4); }
+
 function tone(f0, f1, dur, gain, type = 'sine', delay = 0) {
   const o = ctx.createOscillator(); o.type = type;
   const g = ctx.createGain(); const t = ctx.currentTime + delay;
@@ -53,12 +93,20 @@ function tone(f0, f1, dur, gain, type = 'sine', delay = 0) {
 }
 
 const SOUNDS = {
-  pistol() { noise(0.12, 2600, 0.5); tone(320, 70, 0.1, 0.4, 'square'); },
-  rifle() { noise(0.09, 3400, 0.45); tone(240, 60, 0.08, 0.35, 'sawtooth'); },
-  sniper() { noise(0.45, 1800, 0.8); tone(160, 35, 0.35, 0.6, 'sawtooth'); },
-  empty() { tone(900, 700, 0.03, 0.15, 'square'); },
-  reload() { tone(500, 300, 0.05, 0.2, 'square'); tone(700, 900, 0.05, 0.2, 'square', 0.22); },
-  swap() { noise(0.06, 5000, 0.12, 'highpass'); },
+  pistol() { gunshot({ crack: 0.45, body: 0.55, low: 0.45, lowF: 140, len: 0.14, send: 0.55 }); click(3200, 0.15, 0.03); },
+  rifle() { gunshot({ crack: 0.55, body: 0.6, low: 0.5, lowF: 120, len: 0.12, send: 0.5, tail: 0.8 }); },
+  sniper() { gunshot({ crack: 0.8, body: 0.85, low: 0.8, lowF: 85, len: 0.3, send: 0.9, tail: 1.4 }); },
+  shotgun() { gunshot({ crack: 0.5, body: 0.9, low: 0.9, lowF: 75, len: 0.32, send: 0.85, tail: 1.3 }); },
+  empty() { click(2400, 0.25); },
+  reload() { click(1500, 0.3); click(2200, 0.3, 0.2); },
+  magout() { click(1300, 0.35); burst(0.08, 900, 0.15, 'bandpass', 0.03, 0, 2); },
+  magin() { burst(0.05, 700, 0.3, 'bandpass', 0, 0, 2); click(2600, 0.4, 0.04); },
+  rack() { burst(0.07, 2000, 0.3, 'bandpass', 0, 0, 3); click(3000, 0.45, 0.11); },
+  slide() { burst(0.06, 2400, 0.25, 'bandpass', 0, 0, 3); click(3400, 0.45, 0.09); },
+  bolt() { click(1800, 0.35); burst(0.09, 1600, 0.25, 'bandpass', 0.06, 0, 3); click(2600, 0.4, 0.22); },
+  pump() { burst(0.09, 1100, 0.4, 'bandpass', 0, 0, 2); burst(0.08, 1500, 0.4, 'bandpass', 0.16, 0, 2); click(2500, 0.35, 0.24); },
+  shell() { click(2100, 0.3); burst(0.04, 900, 0.15, 'bandpass', 0.02, 0, 2); },
+  swap() { burst(0.08, 1800, 0.15, 'bandpass', 0, 0, 2); click(2600, 0.25, 0.08); },
   hit() { tone(1400, 1100, 0.05, 0.25, 'triangle'); },
   head() { tone(1900, 1500, 0.07, 0.3, 'triangle'); tone(2500, 2000, 0.07, 0.2, 'triangle', 0.05); },
   hurt() { noise(0.18, 700, 0.6); tone(140, 60, 0.18, 0.5); },
@@ -91,6 +139,9 @@ const SOUNDS = {
 };
 
 // opts.vol : volume (0 à 1), opts.pan : panoramique (-1 gauche, +1 droite).
+// Contexte audio partagé (pour la musique de la cinématique). null tant que le son n'est pas débloqué.
+export function audioCtx() { return ctx; }
+
 export function play(name, opts = null) {
   if (!ctx || ctx.state !== 'running') return;
   try {

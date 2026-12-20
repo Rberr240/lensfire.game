@@ -18,6 +18,30 @@ const MODEL_URL = 'assets/models/zombie/character-zombie.glb';
 
 const rgb = (c) => new THREE.Color(c[0] / 255, c[1] / 255, c[2] / 255);
 
+// Texture radiale (ombre au sol, flaque de sang).
+function radialTexture(inner, outer) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, inner); g.addColorStop(0.55, inner); g.addColorStop(1, outer);
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+// Proportions adultes pour le modèle Kenney (tête énorme, jambes courtes à l'origine).
+// On déforme une fois la géométrie des pièces (partagée par tous les clones) :
+// jambes plus longues vers le bas, tête plus petite autour du cou.
+const BODY = { leg: 1.85, head: 0.64, arm: 1.12 };
+function reshapeTemplate(root) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const n = o.name || o.parent?.name || '';
+    if (n.startsWith('leg')) o.geometry.scale(1, BODY.leg, 1);
+    else if (n === 'head') o.geometry.scale(BODY.head, BODY.head, BODY.head);
+    else if (n.startsWith('arm')) o.geometry.scale(1, 1, BODY.arm);
+  });
+}
+
 // Rayon / sphère : distance le long du rayon, ou Infinity.
 function raySphere(ray, center, r) {
   const oc = ray.origin.clone().sub(center);
@@ -37,18 +61,44 @@ export function createZombieView(canvas) {
     return { update: () => [], raycast: () => null, flash() {}, setVisible() {}, ready: () => false };
   }
   renderer.setClearColor(0x000000, 0);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
+  // Brume : les zombies lointains se fondent dans l'air (plus crédible sur la vidéo).
+  scene.fog = new THREE.Fog(0x8d9196, 22, 75);
   const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 400);
   camera.rotation.order = 'YXZ';
-  scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x4a4030, 2.2));
-  const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(-3, 8, 4); scene.add(sun);
+  scene.add(new THREE.HemisphereLight(0xc9d4e6, 0x3a3228, 1.5));
+  const sun = new THREE.DirectionalLight(0xfff1dc, 1.6); sun.position.set(-3, 8, 4); scene.add(sun);
+  const rimL = new THREE.DirectionalLight(0x8fa6c8, 0.6); rimL.position.set(4, 3, -6); scene.add(rimL);
+
+  // Ombre au sol, sang : géométries et textures partagées.
+  const shadowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const shadowMat = new THREE.MeshBasicMaterial({ map: radialTexture('rgba(0,0,0,0.55)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false, fog: false });
+  const poolMat = new THREE.MeshBasicMaterial({ map: radialTexture('rgba(90,4,4,0.85)', 'rgba(60,0,0,0)'), transparent: true, depthWrite: false });
+  const bloodGeo = new THREE.SphereGeometry(0.035, 6, 4);
+  const bloodMat = new THREE.MeshBasicMaterial({ color: 0x7a0606 });
+  const drops = [];
+  function bleed(pos, n = 10, power = 1) {
+    for (let i = 0; i < n; i++) {
+      let d = drops.find((q) => !q.alive);
+      if (!d) { if (drops.length > 80) return; d = { mesh: new THREE.Mesh(bloodGeo, bloodMat), v: new THREE.Vector3(), alive: false }; scene.add(d.mesh); drops.push(d); }
+      d.alive = true; d.t = 0; d.mesh.visible = true;
+      d.mesh.position.copy(pos);
+      d.v.set((Math.random() - 0.5) * 2.2 * power, (0.6 + Math.random() * 1.6) * power, (Math.random() - 0.5) * 2.2 * power);
+      d.mesh.scale.setScalar(0.6 + Math.random() * 1.1);
+    }
+  }
 
   // ---------- Modèle zombie (Kenney, Graveyard Kit, CC0) ----------
-  let template = null, clips = [], modelH = 1;
+  let template = null, clips = [], modelH = 1, lift = 0;
   new GLTFLoader().loadAsync(MODEL_URL).then((gltf) => {
     template = gltf.scene;
     clips = gltf.animations;
+    reshapeTemplate(template);
+    template.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(template);
+    lift = -box.min.y; // pieds posés au sol
     modelH = Math.max(0.1, box.max.y - box.min.y);
   }).catch(() => { /* on garde le zombie de secours */ });
 
@@ -72,7 +122,15 @@ export function createZombieView(canvas) {
       root.traverse((o) => {
         if (!o.isMesh) return;
         o.material = o.material.clone();
+        // Peau grisâtre et vêtements délavés : moins « dessin animé ».
+        o.material.color.multiply(new THREE.Color(0.78, 0.8, 0.74));
         if (def.tint) o.material.color.multiply(new THREE.Color(...def.tint));
+        if ('roughness' in o.material) { o.material.roughness = 0.9; o.material.metalness = 0; }
+        // Couleurs délavées (moins « jouet ») : on désature la texture dans le shader.
+        o.material.onBeforeCompile = (sh) => {
+          sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), 0.42);');
+        };
+        o.material.customProgramCacheKey = () => 'zombie-desat';
         mats.push(o.material);
       });
       root.scale.setScalar((ZOMBIE_H / modelH) * def.scale);
@@ -83,13 +141,18 @@ export function createZombieView(canvas) {
         if (clip) actions[name] = mixer.clipAction(clip);
       }
       if (actions.die) { actions.die.setLoop(THREE.LoopOnce, 1); actions.die.clampWhenFinished = true; }
-      z = { root, mixer, actions, mats };
+      // Décalage vertical : les jambes allongées descendent sous le bassin.
+      const lifted = new THREE.Group(); lifted.add(root); root.position.y = lift * root.scale.y;
+      z = { root: lifted, mixer, actions, mats };
     } else {
       z = fallbackZombie();
       z.root.scale.setScalar(def.scale);
+      z.fallback = true;
     }
     const holder = new THREE.Group(); holder.add(z.root); scene.add(holder);
-    return { ...z, holder, scale: def.scale, anim: null, flashUntil: 0, pos: null, fade: 1 };
+    const shadow = new THREE.Mesh(shadowGeo, shadowMat); shadow.scale.setScalar(0.95 * def.scale); shadow.position.y = 0.01; holder.add(shadow);
+    const pool = new THREE.Mesh(shadowGeo, poolMat.clone()); pool.position.y = 0.012; pool.visible = false; holder.add(pool);
+    return { ...z, holder, shadow, pool, kind, scale: def.scale, anim: null, flashUntil: 0, pos: null, fade: 1 };
   }
 
   function playAnim(z, name) {
@@ -174,7 +237,13 @@ export function createZombieView(canvas) {
     setVisible(v) { st.visible = v; canvas.style.opacity = v ? 1 : 0; },
 
     // Une touche visuelle immédiate quand on touche un zombie.
-    flash(zid) { const z = zMap.get(zid); if (z) z.flashUntil = performance.now() + 140; },
+    flash(zid, head = false) {
+      const z = zMap.get(zid); if (!z) return;
+      z.flashUntil = performance.now() + 140;
+      // Giclée de sang à hauteur du point touché.
+      const p = z.holder.position.clone(); p.y = ZOMBIE_H * z.scale * (head ? 0.86 : 0.6);
+      bleed(p, head ? 14 : 8, head ? 1.2 : 0.9);
+    },
 
     // o : { zombies, items, bases: [{ key, x, y, color, mine }], me: { x, y },
     //       heading, pitch, hfov, frame: { w, h }, extrap (s) }
@@ -202,6 +271,14 @@ export function createZombieView(canvas) {
         seen.add(zs.id);
         let z = zMap.get(zs.id);
         if (!z) { z = makeZombie(zs.kind); zMap.set(zs.id, z); }
+        // Créé avant la fin du téléchargement du modèle : on remplace les blocs par le vrai zombie.
+        else if (z.fallback && template) {
+          const fresh = makeZombie(z.kind);
+          scene.remove(fresh.holder);
+          z.holder.remove(z.root); z.holder.add(fresh.root);
+          scene.remove(fresh.shadow); scene.remove(fresh.pool);
+          Object.assign(z, { root: fresh.root, mixer: fresh.mixer, actions: fresh.actions, mats: fresh.mats, fallback: false, anim: null });
+        }
         // Position extrapolée à partir de la vitesse envoyée par l'hôte.
         const ex = zs.dead ? 0 : Math.min(0.7, o.extrap);
         const tx = zs.x + (zs.vx || 0) * ex, ty = zs.y + (zs.vy || 0) * ex;
@@ -220,6 +297,13 @@ export function createZombieView(canvas) {
         z.mixer?.update(dt * (zs.kind === 'brute' ? 0.75 : 1));
         // Clignotement rouge quand il est touché, fondu quand il meurt.
         const hit = performance.now() < z.flashUntil;
+        if (zs.dead && !z.bled) { z.bled = true; z.poolT = 0; const p = z.holder.position.clone(); p.y = ZOMBIE_H * z.scale * 0.5; bleed(p, 16, 1); }
+        if (z.bled) {
+          // Flaque qui s'étale sous le corps.
+          z.poolT += dt; z.pool.visible = true;
+          z.pool.scale.setScalar(Math.min(1.6, 0.3 + z.poolT * 1.1) * z.scale);
+        }
+        z.shadow.visible = !zs.dead;
         z.fade = zs.dead ? Math.max(0, z.fade - dt * 0.6) : 1;
         for (const m of z.mats) {
           if (m.emissive) { m.emissive.setRGB(hit ? 0.9 : 0, 0, 0); }
@@ -261,6 +345,14 @@ export function createZombieView(canvas) {
       }
       for (const [k, m] of bMap) { if (!bseen.has(k)) { scene.remove(m.g); bMap.delete(k); } }
 
+      // Gouttes de sang : gravité, puis elles disparaissent au sol.
+      for (const d of drops) {
+        if (!d.alive) continue;
+        d.t += dt; d.v.y -= 9.8 * dt;
+        d.mesh.position.addScaledVector(d.v, dt);
+        if (d.mesh.position.y < 0.02) { d.mesh.position.y = 0.02; d.v.set(0, 0, 0); }
+        if (d.t > 1.2) { d.alive = false; d.mesh.visible = false; }
+      }
       if (st.visible) renderer.render(scene, camera);
       return lastZombies;
     },
