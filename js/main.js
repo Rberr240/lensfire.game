@@ -12,6 +12,9 @@ import { attachVoice, detachVoice, startMic, setMuted, syncVoice, resumeAudio, s
 import { createWeaponView } from './weapon3d.js';
 import { story, INTRO, CHAPTERS, storyHtml } from './story.js';
 import { playCinematic } from './cinematic.js';
+import { gameScore, mergeScores, encodeScore, decodeScore } from './scores.js';
+import { createPerf } from './perf.js';
+import { playTutorial } from './tutorial.js';
 import { MAPS, mapArena, builtinMap } from './maps.js';
 import { openArenaScan, arenaLabel, savedArena } from './scan.js';
 import { decodeArena, encodeArena, nearestWalkable, walkable } from './arena.js';
@@ -95,7 +98,7 @@ const teamName = (t) => `Équipe ${TEAMS[t ? 1 : 0].fem}`;
 const isAlly = (pid) => teamMode() && pid !== myId() && state.players[pid]?.team === myPlayer()?.team;
 
 // ---------- Écrans ----------
-const SCREENS = ['home', 'howto', 'profile', 'story', 'test', 'lobby', 'scan', 'loading', 'end'];
+const SCREENS = ['home', 'scores', 'settings', 'howto', 'profile', 'story', 'test', 'lobby', 'scan', 'loading', 'end'];
 function show(name) {
   for (const s of SCREENS) $('screen-' + s).classList.toggle('hidden', s !== name);
   if (name === 'home') stopCamera(); // batterie : pas de caméra allumée sur l'accueil
@@ -331,7 +334,7 @@ $('btn-medina').onclick = () => builtinGame('medina');
 async function builtinGame(id) {
   unlockAudio(); initCompass(); const name = readName(); if (!name) return;
   ensureZombieView();
-  await maybeIntro();
+  await maybeIntro(); await maybeTutorial();
   goFullscreen(); loading(`${MAPS[id].name}…`);
   try { MAPS[id].scenery ||= await (await MAPS[id].load()).build(); } catch (err) {
     console.error(err); show('home'); $('home-error').textContent = 'Carte impossible à charger. Vérifie ta connexion et réessaie.'; return;
@@ -346,7 +349,7 @@ async function builtinGame(id) {
 async function soloGame(withMap) {
   unlockAudio(); initCompass(); const name = readName(); if (!name) return;
   ensureZombieView(); // précharge le modèle 3D pendant l'intro
-  await maybeIntro();
+  await maybeIntro(); await maybeTutorial();
   const scan = withMap ? await openArenaScan({ allowSkip: true, ...scanCamera }) : { arena: null };
   if (!scan) { stopCamera(); return; }
   goFullscreen(); loading('Position GPS…');
@@ -409,6 +412,69 @@ function renderProfile() {
 renderProfile();
 
 $('btn-howto').onclick = () => show('howto');
+
+// ---------- Qualité, FPS ----------
+const perf = createPerf({
+  quality: store.get('quality', 'auto'),
+  onLow: () => { applyQuality(); toast('Image allégée pour garder un jeu fluide.', 3000); },
+});
+function applyQuality() { zombieView?.setLow(perf.low); weaponView?.setLow?.(perf.low); document.body.classList.toggle('lowq', perf.low); }
+applyQuality();
+
+// ---------- Tutoriel du premier lancement ----------
+async function maybeTutorial(force = false) {
+  if (!force && (store.get('tuto', false) || params.has('demo'))) return;
+  store.set('tuto', true);
+  await playTutorial();
+}
+
+// ---------- Réglages ----------
+$('btn-settings').onclick = () => {
+  $('set-quality').value = perf.mode; $('set-fps').checked = !!store.get('fps', false);
+  renderInstall(); show('settings');
+};
+$('set-quality').onchange = (e) => { perf.setMode(e.target.value); store.set('quality', perf.mode); applyQuality(); };
+$('set-fps').onchange = (e) => { store.set('fps', e.target.checked); $('fps').classList.toggle('hidden', !e.target.checked); };
+$('fps').classList.toggle('hidden', !store.get('fps', false));
+$('btn-tuto').onclick = () => maybeTutorial(true);
+
+// ---------- Installation sur l'écran d'accueil ----------
+let installEvent = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; renderInstall(); });
+addEventListener('appinstalled', () => { installEvent = null; renderInstall(); });
+function renderInstall() {
+  const done = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches && !document.fullscreenElement || navigator.standalone;
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  $('btn-install').classList.toggle('hidden', !installEvent);
+  $('install-note').textContent = done ? 'Le jeu est installé sur cet appareil.' : installEvent ? '' : ios
+    ? 'iPhone : dans Safari, touche Partager, puis « Sur l\'écran d\'accueil ».'
+    : 'Android : ouvre le menu ⋮ de Chrome, puis « Ajouter à l\'écran d\'accueil ».';
+}
+$('btn-install').onclick = async () => { const e = installEvent; installEvent = null; await e?.prompt(); renderInstall(); };
+if ('serviceWorker' in navigator && !params.has('demo')) navigator.serviceWorker.register('sw.js').catch((err) => console.warn('sw', err));
+
+// ---------- Classement entre amis ----------
+let scores = mergeScores(store.get('scores', []), []);
+const myName = () => $('in-name').value.trim() || store.get('name', '');
+function addScores(list) { scores = mergeScores(scores, list); store.set('scores', scores); }
+function renderScores() {
+  const mine = myName().toLowerCase();
+  $('scores-list').innerHTML = scores.map((e, i) => `<li class="${e.n.toLowerCase() === mine ? 'me' : ''}"><span class="place">${i + 1}</span><b>${esc(e.n)}</b><span class="tag">${e.s} points · vague ${e.w}</span></li>`).join('')
+    || '<li><span class="tag">Pas encore de score : joue une partie contre les zombies.</span></li>';
+  $('btn-defi').disabled = !scores.some((e) => e.n.toLowerCase() === mine);
+}
+$('btn-scores').onclick = () => { renderScores(); show('scores'); };
+async function sendDefi(e) {
+  const code = e && encodeScore(e); if (!code) return;
+  const url = `${location.origin}${location.pathname}?defi=${code}`, text = `J'ai fait ${e.s} points (vague ${e.w}) dans Jour Zéro. Fais mieux !`;
+  try { if (navigator.share) await navigator.share({ title: 'Jour Zéro', text, url }); else { await navigator.clipboard.writeText(`${text} ${url}`); toastHome('Lien copié : envoie-le à ton ami.'); } } catch { /* partage annulé */ }
+}
+function toastHome(text) { const b = $('btn-defi'), t = b.textContent; b.textContent = text; setTimeout(() => { b.textContent = t; }, 2500); }
+$('btn-defi').onclick = () => sendDefi(scores.find((e) => e.n.toLowerCase() === myName().toLowerCase()));
+{
+  const d = decodeScore(params.get('defi'));
+  if (d) { addScores([d]); $('home-error').textContent = `Défi reçu : ${d.n} a fait ${d.s} points (vague ${d.w}). À toi de jouer !`; $('home-error').classList.add('info'); }
+}
 
 // ---------- Histoire ----------
 let storyDone = null;
@@ -537,6 +603,8 @@ $('btn-report').onclick = async () => {
   catch { $('report-msg').textContent = 'Copie impossible : sélectionne le texte ci-dessous.'; $('test-notes').value = text; }
 };
 document.querySelector('#screen-howto .back').onclick = () => show('home');
+document.querySelector('#screen-scores .back').onclick = () => show('home');
+document.querySelector('#screen-settings .back').onclick = () => show('home');
 $('in-code').addEventListener('input', (e) => { e.target.value = normCode(e.target.value); });
 
 // ---------- Salon ----------
@@ -779,7 +847,7 @@ $('btn-scan-ok').onclick = () => {
 $('btn-scan-cancel').onclick = closeScan;
 
 function ensureZombieView() {
-  if (!zombieView) { zombieView = createZombieView($('zombie-canvas')); zombieView.setArena(local.arena); }
+  if (!zombieView) { zombieView = createZombieView($('zombie-canvas')); zombieView.setArena(local.arena); zombieView.setLow(perf.low); }
   return zombieView;
 }
 
@@ -1867,6 +1935,7 @@ function drawZombieHud(W, H, zoom) {
 function loop(now) {
   if (!local.inGame) return;
   requestAnimationFrame(loop);
+  if (perf.frame(now)) $('fps').textContent = `${perf.fps} FPS`;
   if (!state) return;
 
   if (coopMode()) {
@@ -1909,6 +1978,7 @@ function loop(now) {
 
 // ---------- Fin de partie ----------
 function showEnd() {
+  $('btn-end-defi').classList.add('hidden');
   $('btn-end-story').classList.add('hidden');
   if (coopMode()) { showCoopEnd(); return; }
   if (teamMode()) { showTeamEnd(); return; }
@@ -1954,8 +2024,12 @@ function showCoopEnd() {
   if (mine) profile.best = Math.max(profile.best, state.wave || 0);
   flushRun();
   saveProfile(); renderProfile();
-  const rows = Object.entries(state.players).sort((a, b) => (b[1].zk || 0) - (a[1].zk || 0) || (b[1].xp || 0) - (a[1].xp || 0));
-  $('end-ranking').innerHTML = rows.map(([pid, p], i) => `<li class="${pid === id ? 'me' : ''}"><span class="place">${i + 1}</span>${outfitHtml(p)}<b>${esc(p.name)}</b><span class="tag">${p.zk || 0} zombie${(p.zk || 0) > 1 ? 's' : ''} · ${p.xp || 0} XP · mission ${Math.min(p.mission || 0, MISSIONS.length)}/${MISSIONS.length}</span></li>`).join('');
+  const rows = Object.entries(state.players).sort((a, b) => gameScore(b[1], state.wave) - gameScore(a[1], state.wave));
+  addScores(rows.map(([, p]) => ({ n: p.name, s: gameScore(p, state.wave), w: state.wave, d: Date.now() })));
+  const mySc = mine && { n: mine.name, s: gameScore(mine, state.wave), w: state.wave };
+  $('btn-end-defi').classList.toggle('hidden', !mySc?.s);
+  $('btn-end-defi').onclick = () => sendDefi(mySc);
+  $('end-ranking').innerHTML = rows.map(([pid, p], i) => `<li class="${pid === id ? 'me' : ''}"><span class="place">${i + 1}</span>${outfitHtml(p)}<b>${esc(p.name)}</b><span class="tag">${gameScore(p, state.wave)} points · ${p.zk || 0} zombie${(p.zk || 0) > 1 ? 's' : ''} · ${p.xp || 0} XP · mission ${Math.min(p.mission || 0, MISSIONS.length)}/${MISSIONS.length}</span></li>`).join('');
   const solo = session?.solo;
   const ch = CHAPTERS.find((c) => c.n === local.newChapter);
   $('btn-end-story').classList.toggle('hidden', !ch);

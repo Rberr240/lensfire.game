@@ -97,7 +97,7 @@ export function createZombieView(canvas) {
     renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
   } catch {
     canvas.style.display = 'none';
-    return { update: () => [], raycast: () => null, flash() {}, setVisible() {}, ready: () => false, setArena() {}, setVirtual() {}, setScenery() {}, impact() {} };
+    return { update: () => [], raycast: () => null, flash() {}, setVisible() {}, ready: () => false, setArena() {}, setVirtual() {}, setScenery() {}, setLow() {}, impact() {} };
   }
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -125,7 +125,7 @@ export function createZombieView(canvas) {
     hemi.intensity = s ? 0.55 : 1.5; sun.intensity = s ? 0.25 : 1.6; rimL.intensity = s ? 0.5 : 0.6;
     torchLight.intensity = s ? 26 : 0;
     // Les 3 lanternes les plus proches éclairent vraiment les zombies.
-    if (s && !lampLights.length) for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffa650, 0, 11, 1.4); lampLights.push(l); scene.add(l); }
+    if (s && !lampLights.length) for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffa650, 0, 11, 1.4); l.visible = !low; lampLights.push(l); scene.add(l); }
     for (const l of lampLights) l.intensity = s ? 11 : 0;
     if (wallMesh) wallMesh.visible = !s; // le décor cache déjà les zombies ; les tirs gardent les murs
   }
@@ -356,11 +356,18 @@ export function createZombieView(canvas) {
   const st = { w: 0, h: 0, last: 0, visible: true };
   let lastZombies = [], lastItems = [];
 
+  let low = false;
+  function setLow(v) {
+    if (low === !!v) return;
+    low = !!v; st.w = 0; // nouvelle définition à la prochaine image
+    for (const l of lampLights) l.visible = !low;
+  }
+
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h || (w === st.w && h === st.h)) return;
     st.w = w; st.h = h;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    renderer.setPixelRatio(low ? 0.7 : Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.setSize(w, h, false);
   }
 
@@ -378,6 +385,7 @@ export function createZombieView(canvas) {
     ready: () => !!template,
     setArena,
     setScenery,
+    setLow,
     setVirtual(on) { if (virtualOn === !!on) return; virtualOn = !!on; buildVirtual(); },
     setVisible(v) { st.visible = v; canvas.style.opacity = v ? 1 : 0; },
 

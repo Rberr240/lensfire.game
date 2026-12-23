@@ -93,11 +93,12 @@ export function createWeaponView(canvas) {
 
   const st = { key: 'rifle', kick: 0, kickV: 0, roll: 0, rollV: 0, reloadT: -1, reloadMs: 2000, reloadStart: 0, cycleT: 1, swap: 0, aim: 0, aiming: false, scoped: false, flashUntil: 0, last: 0, w: 0, h: 0, visible: true, sway: 0 };
 
+  let low = false;
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h || (w === st.w && h === st.h)) return;
     st.w = w; st.h = h;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(low ? 0.8 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(w, h, false);
     // À la verticale : champ plus large et arme ramenée vers le centre, sinon elle sort de l'écran.
     camera.aspect = w / h; camera.fov = w < h ? 80 : 50; camera.updateProjectionMatrix();
@@ -129,6 +130,7 @@ export function createWeaponView(canvas) {
   }
 
   return {
+    setLow(v) { if (low !== !!v) { low = !!v; st.w = 0; } },
     setWeapon(key) {
       if (!guns[key]) return;
       st.key = key;

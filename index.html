@@ -10,7 +10,9 @@
   <meta name="description" content="Lensfire : un battle royale dans la vraie vie. Ton téléphone devient ton arme, la caméra reconnaît les corps de tes amis.">
   <title>Lensfire</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Jour Zéro">
   <link rel="stylesheet" href="css/style.css">
   <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/", "three-mesh-bvh": "./vendor/three-mesh-bvh/index.module.js", "@sparkjsdev/spark": "./vendor/spark/spark.module.min.js" } }</script>
 </head>
@@ -42,6 +44,8 @@
       <g id="i-chat" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5.5h16v10H10l-4.5 3.5v-3.5H4z"/></g>
       <g id="i-mic" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></g>
       <g id="i-mic-off" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M4 4l16 16"/></g>
+      <g id="i-trophy" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5.5H3.8a3.5 3.5 0 0 0 3.5 4M17 5.5h3.2a3.5 3.5 0 0 1-3.5 4M12 14v3.5M8 20.5h8M9.5 17.5h5"/></g>
+      <g id="i-gear" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></g>
       <g id="i-compass" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></g>
     </defs>
   </svg>
@@ -124,6 +128,7 @@
       <p id="dead-by"></p>
       <p class="muted" id="dead-note">Tu peux regarder la suite de la partie.</p>
     </div>
+    <div id="fps" class="hidden"></div>
     <div id="boss" class="hidden"><b>Colosse</b><div><i id="boss-fill"></i></div></div>
     <div id="joy" class="joy hidden" aria-label="Joystick : avancer, reculer, pas de côté"><i></i></div>
     <div id="align-box" class="align-box hidden">
@@ -174,6 +179,8 @@
         <button id="btn-story" class="tile"><svg viewBox="0 0 24 24"><use href="#i-book"/></svg><span>Histoire</span></button>
         <button id="btn-training" class="tile"><svg viewBox="0 0 24 24"><use href="#i-target"/></svg><span>Entraînement</span></button>
         <button id="btn-howto" class="tile"><svg viewBox="0 0 24 24"><use href="#i-help"/></svg><span>Comment jouer</span></button>
+        <button id="btn-scores" class="tile"><svg viewBox="0 0 24 24"><use href="#i-trophy"/></svg><span>Classement</span></button>
+        <button id="btn-settings" class="tile"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg><span>Réglages</span></button>
         <button id="btn-test" class="tile"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg><span>Test dehors</span></button>
       </footer>
       <p class="credit">Fork de <a href="https://github.com/MonsieurIpip/lensfire" target="_blank" rel="noopener">Lensfire</a> par MonsieurIpip · licence MIT</p>
@@ -229,6 +236,35 @@
         <ul class="dash-list" id="dash-story"></ul>
         <h3>Base</h3>
         <p class="note" id="dash-base"></p>
+        <button class="btn back">Retour</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Classement entre amis -->
+  <section id="screen-scores" class="screen hidden">
+    <div class="shell">
+      <div class="card scroll">
+        <h2>Classement entre amis</h2>
+        <p class="note">Les joueurs de tes parties apparaissent ici. Pour comparer à distance, envoie ton défi : ton ami ouvre le lien et vos scores se retrouvent dans son classement.</p>
+        <ol id="scores-list" class="list ranking"></ol>
+        <button id="btn-defi" class="btn primary">Défier un ami</button>
+        <button class="btn back">Retour</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Réglages -->
+  <section id="screen-settings" class="screen hidden">
+    <div class="shell">
+      <div class="card scroll">
+        <h2>Réglages</h2>
+        <label class="field"><span>Qualité d'image</span>
+          <select id="set-quality"><option value="auto">Automatique</option><option value="high">Haute</option><option value="low">Basse (téléphone lent)</option></select></label>
+        <label class="check"><input type="checkbox" id="set-fps"><span>Afficher les images par seconde (FPS)</span></label>
+        <button id="btn-tuto" class="btn">Revoir le tutoriel (30 s)</button>
+        <button id="btn-install" class="btn">Installer sur l'écran d'accueil</button>
+        <p id="install-note" class="note"></p>
         <button class="btn back">Retour</button>
       </div>
     </div>
@@ -425,6 +461,7 @@
       </header>
       <div class="card scroll">
         <ol id="end-ranking" class="list ranking"></ol>
+        <button id="btn-end-defi" class="btn hidden">Défier un ami avec ce score</button>
         <div class="row">
           <button id="btn-end-story" class="btn primary hidden">Lire le chapitre débloqué</button>
           <button id="btn-again" class="btn primary">Retour au salon</button>

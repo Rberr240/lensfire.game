@@ -279,7 +279,7 @@ async function make() {
   const glowMat = new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
   const bulbs = [];
   for (const [x, y, nx, ny] of M.lamps) {
-    const b = new THREE.OctahedronGeometry(0.13); b.scale(1, 1.5, 1); b.translate(x, LAMP_H, -y); bulbs.push(b.toNonIndexed());
+    const b = new THREE.OctahedronGeometry(0.13); b.scale(1, 1.5, 1); b.translate(x, LAMP_H, -y); bulbs.push(b);
     add('metal', bake(arena, boxAt(x - nx * 0.15, y - ny * 0.15, LAMP_H + 0.24, Math.abs(nx) * 0.34 + 0.04, 0.04, Math.abs(ny) * 0.34 + 0.04), [0.3, 0.24, 0.18]));
     const s = new THREE.Sprite(glowMat); s.position.set(x, LAMP_H, -y); s.scale.setScalar(1.7); group.add(s);
   }
