@@ -1,17 +1,18 @@
 // Lensfire : interface, boucle de jeu et HUD.
 
-import { WEAPONS, WEAPON_ORDER, COOP_WEAPON_ORDER, WEAPON_UNLOCK, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, levelOf, xpForLevel, DIFFICULTY, GPS_FILTER, REMOTE_SPEED } from './config.js';
+import { WEAPONS, WEAPON_ORDER, COOP_WEAPON_ORDER, WEAPON_UNLOCK, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, levelOf, xpForLevel, DIFFICULTY, GPS_FILTER, moveSpeed } from './config.js';
 import { PALETTE, css, colorDist, matchPlayer } from './color.js';
 import { unlockAudio, play, buzz } from './audio.js';
 import { initVision, visionReady, detect, hitTest, scanOutfit, voteIdentity } from './vision.js';
 import { hostSession, joinSession, normCode, localSession } from './net.js';
 import { distanceM, bearingDeg, zoneRadius, isTeamMode, isCoop, toLocal } from './host.js';
-import { initCompass, getHeading, getPitch, sensorLive, nudgeHeading } from './compass.js';
+import { setVirtualHeading, initCompass, getHeading, getPitch, sensorLive, nudgeHeading } from './compass.js';
 import { createZombieView } from './zombies3d.js';
 import { attachVoice, detachVoice, startMic, setMuted, syncVoice, resumeAudio, status as voiceStatus } from './voice.js';
 import { createWeaponView } from './weapon3d.js';
 import { story, INTRO, CHAPTERS, storyHtml } from './story.js';
 import { playCinematic } from './cinematic.js';
+import { MAPS, mapArena, builtinMap } from './maps.js';
 import { openArenaScan, arenaLabel, savedArena } from './scan.js';
 import { decodeArena, encodeArena, nearestWalkable, walkable } from './arena.js';
 import { drawMinimap, drawRadarMarkers } from './radar.js';
@@ -47,6 +48,8 @@ const CAMERA_FOV_LONG = 65;
 // Champ horizontal de l'image : 65° à l'horizontale, environ 39° à la verticale
 // (l'image est alors plus haute que large).
 function camHfov() {
+  // Carte intégrée : pas de caméra, champ large choisi pour l'écran.
+  if (local.map) { const { w, h } = local.frame, t = Math.tan(40 * Math.PI / 180); return 2 * Math.atan(w >= h ? t : t * w / h) * 180 / Math.PI; }
   const { w, h } = local.frame;
   if (!w || !h || w >= h) return CAMERA_FOV_LONG;
   return 2 * Math.atan(Math.tan(CAMERA_FOV_LONG / 2 * Math.PI / 180) * w / h) * 180 / Math.PI;
@@ -120,7 +123,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden || !local.inGame) return;
   keepAwake();
   // Le téléphone peut couper la caméra pendant un appel ou un changement d'application.
-  if (!local.fakeBodies) ensureCamera().then(() => video.play()).catch(() => {});
+  if (!local.fakeBodies && !local.map) ensureCamera().then(() => video.play()).catch(() => {});
 });
 
 // ---------- Caméra ----------
@@ -323,6 +326,23 @@ $('btn-training').onclick = () => {
 // le second bouton permet d'analyser son lieu ou de reprendre une carte enregistrée.
 $('btn-zombie-solo').onclick = () => soloGame(false);
 $('btn-solo-map').onclick = () => soloGame(true);
+// Carte intégrée : décor 3D plein écran, sans caméra, ni GPS, ni scan.
+$('btn-medina').onclick = () => builtinGame('medina');
+async function builtinGame(id) {
+  unlockAudio(); initCompass(); const name = readName(); if (!name) return;
+  ensureZombieView();
+  await maybeIntro();
+  goFullscreen(); loading(`${MAPS[id].name}…`);
+  try { MAPS[id].scenery ||= await (await MAPS[id].load()).build(); } catch (err) {
+    console.error(err); show('home'); $('home-error').textContent = 'Carte impossible à charger. Vérifie ta connexion et réessaie.'; return;
+  }
+  const s = localSession(name, me.color);
+  bindSession(s);
+  s.send({ t: 'arena', arena: encodeArena(mapArena(id)) });
+  s.send({ t: 'remote', on: true });
+  s.game.setSettings({ mode: 'zombie', hide: 5, duration: 600, hp: 100 });
+  if (!s.game.start(null)) { show('home'); $('home-error').textContent = 'Impossible de lancer la partie.'; }
+}
 async function soloGame(withMap) {
   unlockAudio(); initCompass(); const name = readName(); if (!name) return;
   ensureZombieView(); // précharge le modèle 3D pendant l'intro
@@ -946,7 +966,8 @@ function spatial(name, zid) {
   const dx = z.x - m.x, dy = z.y - m.y, d = Math.hypot(dx, dy);
   const h = getHeading();
   const rel = h === null ? 0 : ((Math.atan2(dx, dy) / (Math.PI / 180) - h + 540) % 360) - 180;
-  play(name, { vol: Math.max(0.15, 1 - d / 35), pan: Math.sin(rel * Math.PI / 180) * 0.8 });
+  const a = rel * Math.PI / 180;
+  play(name, { vol: Math.max(0.15, 1 - d / 35), at: [Math.sin(a), 0.1, -Math.cos(a)] });
 }
 
 function gainXp(amount) {
@@ -972,8 +993,8 @@ function renderXp() {
 function onZombieEvent(ev, id, nm) {
   switch (ev.e) {
     case 'wave':
-      play('wave'); buzz([200, 100, 200]);
-      toast(`Vague ${ev.n} · ${ev.count} zombies arrivent !`, 2600);
+      play('wave'); buzz(ev.boss ? [300, 100, 300, 100, 500] : [200, 100, 200]);
+      toast(ev.boss ? `Vague ${ev.n} · le ${ZOMBIE.kinds.boss.name} arrive !` : `Vague ${ev.n} · ${ev.count} zombies arrivent !`, ev.boss ? 4000 : 2600);
       return true;
     case 'waveclear':
       play('supply'); toast(`Vague ${ev.n} repoussée · prochaine dans ${Math.round(ZOMBIE.wavePause / 1000)} s`, 2600);
@@ -1077,14 +1098,18 @@ async function startGame() {
     renderXp();
     local.remote = !!(local.arena && state.players[myId()]?.remote);
     local.rpos = null; local.joy = { x: 0, y: 0 }; local.lastMv = 0;
-    zombieView.setVirtual(local.remote);
+    local.map = local.remote ? builtinMap(local.arena) : null;
+    zombieView.setVirtual(local.remote && !local.map);
+    zombieView.setScenery(local.map?.scenery || null);
+    setVirtualHeading(local.map ? 0 : null);
+    document.body.classList.toggle('builtin', !!local.map);
     document.body.classList.toggle('remote', local.remote);
     $('joy').classList.toggle('hidden', !local.remote);
-    $('tap-hint').textContent = local.remote ? 'Joystick pour bouger · tourne le téléphone pour regarder' : 'Bouton FEU ou touche l\'écran pour tirer';
+    $('tap-hint').textContent = local.remote ? local.map ? 'Joystick pour marcher · glisse le doigt ou tourne le téléphone pour regarder' : 'Joystick pour bouger · tourne le téléphone pour regarder' : 'Bouton FEU ou touche l\'écran pour tirer';
     $('align-box').classList.toggle('hidden', !(local.arena?.kind === 'indoor' && !session?.isHost && !local.spot && !local.remote));
     profile.games++; saveProfile();
     local.run = { zk: 0, hs: 0, mis: 0, shots: 0, hits: 0, t0: Date.now() };
-    if (myBase) session?.send({ t: 'base', lat: myBase.lat, lon: myBase.lon });
+    if (myBase && !local.map) session?.send({ t: 'base', lat: myBase.lat, lon: myBase.lon });
   }
   weaponView ||= createWeaponView($('weapon-canvas'));
   weaponView.setReloading(false);
@@ -1106,12 +1131,13 @@ async function startGame() {
     // Sans boussole, les zombies ne peuvent pas suivre les mouvements du téléphone.
     setTimeout(() => {
       if (local.inGame && coopMode() && !sensorLive()) {
-        nudgeHeading(0, 0); // vue au doigt, en attendant le capteur
+        nudgeHeading(0, 0);
+        if (local.map) return; // vue au doigt, en attendant le capteur
         toast('Boussole indisponible : fais glisser ton doigt sur l\'écran pour tourner la vue. Sur iPhone, autorise « Mouvement et orientation » puis recharge.', 6000);
       }
     }, 4000);
   }
-  if (local.fakeBodies) return; // mode démo : pas de caméra
+  if (local.fakeBodies || local.map) return; // démo ou carte intégrée : pas de caméra
   try {
     await ensureCamera();
     // Mode zombies : pas besoin de détecter les corps (pas de tir entre joueurs).
@@ -1127,7 +1153,8 @@ function leaveGame() {
   local.inGame = false; local.firing = false;
   $('align-box').classList.add('hidden');
   $('joy').classList.add('hidden'); document.body.classList.remove('remote');
-  local.remote = false; zombieView?.setVirtual(false);
+  local.remote = false; local.map = null; zombieView?.setVirtual(false); zombieView?.setScenery(null);
+  setVirtualHeading(null); document.body.classList.remove('builtin');
   if (local.run) { flushRun(); saveProfile(); }
   document.body.classList.remove('in-game', 'dead', 'low-hp', 'aiming', 'scoped', 'coop');
   $('stage').classList.add('hidden');
@@ -1333,7 +1360,7 @@ function fireShotgun(vw, vh, spread, k, w) {
 // Tir : toucher l'écran n'importe où (hors boutons). Rester appuyé = tir auto.
 const stage = $('stage');
 // Sans boussole (mode zombies) : glisser le doigt tourne la vue, un toucher bref tire.
-const dragLook = () => coopMode() && local.inGame && !sensorLive();
+const dragLook = () => coopMode() && local.inGame && (!sensorLive() || !!local.map);
 let drag = null;
 stage.addEventListener('pointerdown', (e) => {
   if (e.target.closest('button, input, form, #chat-box, #joy')) return;
@@ -1347,7 +1374,8 @@ stage.addEventListener('pointermove', (e) => {
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (!drag.moved && Math.hypot(dx, dy) < 10) return;
   drag.moved = true; drag.x = e.clientX; drag.y = e.clientY;
-  const degPerPx = camHfov() / Math.max(1, stage.clientWidth);
+  // Carte intégrée : le doigt est le seul moyen de se retourner, un balayage fait un demi-tour.
+  const degPerPx = local.map ? 180 / Math.min(480, stage.clientWidth || 480) : camHfov() / Math.max(1, stage.clientWidth);
   nudgeHeading(-dx * degPerPx, dy * degPerPx);
 });
 for (const evName of ['pointerup', 'pointercancel', 'pointerleave']) {
@@ -1669,7 +1697,7 @@ function relMarks() {
   const m = local.meLocal;
   if (!coopMode() || !m) return [];
   const out = [];
-  for (const z of state.zombies || []) if (!z.dead) out.push({ e: z.x - m.x, n: z.y - m.y, color: '#ff3b4e', big: z.kind === 'brute' });
+  for (const z of state.zombies || []) if (!z.dead) out.push({ e: z.x - m.x, n: z.y - m.y, color: '#ff3b4e', big: z.kind === 'brute' || z.kind === 'boss' });
   for (const it of state.items || []) out.push({ e: it.x - m.x, n: it.y - m.y, color: css(ITEMS.kinds[it.kind]?.color || [255, 255, 255]), shape: 'square' });
   return out;
 }
@@ -1697,7 +1725,7 @@ function remoteStep(dt) {
   const p = local.rpos, j = local.joy, k = keyJoy();
   const jx = Math.max(-1, Math.min(1, j.x + k.x)), jy = Math.max(-1, Math.min(1, j.y + k.y));
   if ((jx || jy) && me?.alive !== false && ['countdown', 'playing'].includes(state.phase)) {
-    const h = (getHeading() ?? 0) * Math.PI / 180, sp = REMOTE_SPEED * dt;
+    const h = (getHeading() ?? 0) * Math.PI / 180, sp = moveSpeed(a) * dt;
     const dx = (Math.sin(h) * jy + Math.cos(h) * jx) * sp, dy = (Math.cos(h) * jy - Math.sin(h) * jx) * sp;
     // Glisse le long des murs : on essaie le mouvement entier, puis chaque axe.
     if (walkable(a, p.x + dx, p.y + dy)) { p.x += dx; p.y += dy; }
@@ -1780,6 +1808,9 @@ function coopFrame(now) {
   $('crosshair').classList.toggle('on-target', onZombie);
   $('target-label').textContent = onZombie ? (ZOMBIE.kinds[state.zombies.find((z) => z.id === aim.id)?.kind]?.name ?? '') : '';
   $('target-label').style.color = '#ff6a4d';
+  const boss = (state.zombies || []).find((z) => z.kind === 'boss' && !z.dead);
+  $('boss').classList.toggle('hidden', !boss);
+  if (boss) $('boss-fill').style.width = `${Math.max(0, boss.hp / boss.max) * 100}%`;
   // Grognements : de temps en temps, un zombie proche se fait entendre.
   if (now - local.lastGroan > 2600 + Math.random() * 2000) {
     local.lastGroan = now;
@@ -1839,7 +1870,8 @@ function loop(now) {
   if (!state) return;
 
   if (coopMode()) {
-    if (video.readyState >= 2 && video.videoWidth) local.frame = { w: video.videoWidth, h: video.videoHeight };
+    if (local.map) local.frame = { w: stage.clientWidth || 1, h: stage.clientHeight || 1 };
+    else if (video.readyState >= 2 && video.videoWidth) local.frame = { w: video.videoWidth, h: video.videoHeight };
     local.bodies = [];
   } else if (local.fakeBodies) {
     local.bodies = local.fakeBodies; identify(local.bodies);

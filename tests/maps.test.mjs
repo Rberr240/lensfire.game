@@ -1,0 +1,70 @@
+// Cartes intégrées et boss : node --test tests/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { HostGame } from '../js/host.js';
+import { encodeArena, decodeArena, walkable, findPath, clearPath } from '../js/arena.js';
+import { MEDINA, mapArena, builtinMap } from '../js/maps.js';
+import { ZOMBIE } from '../js/config.js';
+
+const solo = () => {
+  const ev = [], g = new HostGame((m) => { if (m.t === 'ev') ev.push(m); });
+  g.join('host', 'R', [200, 0, 0], true);
+  g.handle('host', { t: 'arena', arena: encodeArena(mapArena('medina')) });
+  g.handle('host', { t: 'remote', on: true });
+  g.setSettings({ mode: 'zombie', hide: 0, duration: 600 });
+  return { g, ev };
+};
+
+test('médina : le plan passe le réseau, toutes les rues sont reliées', () => {
+  const a = decodeArena(encodeArena(mapArena('medina')));
+  assert.equal(builtinMap(a)?.id, 'medina');
+  assert.ok(walkable(a, MEDINA.spot.x, MEDINA.spot.y));
+  for (const [x, y] of [[0, 18.3], [-11.3, 0], [11.3, 11], [0, -12], [0, 9.6], [2.5, -4]]) {
+    assert.ok(walkable(a, x, y), `rue libre en ${x}, ${y}`);
+    let p = MEDINA.spot;
+    for (const q of findPath(a, p, { x, y })) { assert.ok(clearPath(a, p, q) || Math.hypot(p.x - q.x, p.y - q.y) < 1, 'chemin libre'); p = q; }
+    assert.ok(Math.hypot(p.x - x, p.y - y) < 0.6, `rejoint ${x}, ${y}`);
+  }
+  for (const [x, y] of MEDINA.lamps) assert.ok(!MEDINA.blocks.some(([a0, b0, a1, b1]) => x > a0 && x < a1 && y > b0 && y < b1), 'lanterne hors des murs');
+});
+
+test('médina : l\'hôte joue au joystick, part de la rue sud, ne traverse pas les murs', () => {
+  const { g } = solo();
+  assert.ok(g.start(null)); g.s.phase = 'playing';
+  assert.equal(g.s.players.host.remote, true);
+  assert.deepEqual(g.local('host'), MEDINA.spot);
+  g.handle('host', { t: 'mv', x: -5, y: -12, h: 0 });
+  const p = g.local('host');
+  assert.ok(walkable(g.arena, p.x, p.y), 'jamais dans un bâtiment');
+  g.s.phase = 'ended'; g.toLobby(); assert.ok(g.start(null));
+  assert.deepEqual(g.local('host'), MEDINA.spot, 'rejouer : retour au départ');
+  assert.equal(g.s.players.host.remote, true);
+  g.destroy();
+});
+
+test('sans carte intégrée, l\'hôte ne peut pas jouer à distance', () => {
+  const { g } = solo();
+  g.handle('host', { t: 'remote', on: false });
+  g.handle('host', { t: 'arena', arena: null });
+  g.handle('host', { t: 'remote', on: true });
+  assert.ok(!g.s.players.host.remote);
+  g.destroy();
+});
+
+test('un seul Colosse toutes les 5 vagues, en plus des autres, avec un objet garanti', () => {
+  const { g, ev } = solo();
+  g.start(null); g.s.phase = 'playing'; g.damage = () => {};
+  for (const w of [4, 5, 6, 10]) {
+    g.s.zombies = []; g.s.items = []; g.waveLeft = 0; g.nextWave = 0; g.s.wave = w - 1;
+    const kinds = [];
+    for (let i = 0; i < 60; i++) { g.nextSpawn = 0; const n = g.s.zombies.length; g.zTick(); if (g.s.zombies.length > n) { kinds.push(g.s.zombies.at(-1).kind); g.s.zombies.at(-1).dead = true; g.s.zombies.at(-1).deadAt = Date.now(); } if (g.s.wave !== w) break; if (g.waveLeft === 0) break; }
+    const e = ev.filter((x) => x.e === 'wave').at(-1);
+    assert.equal(e.boss, w % 5 === 0); assert.equal(kinds.length, e.count);
+    assert.equal(kinds.filter((k) => k === 'boss').length, w % 5 === 0 ? 1 : 0, `vague ${w}`);
+  }
+  g.s.items = [];
+  g.killZombie({ id: 1, kind: 'boss', x: 0, y: -18, hp: 0 }, 'host', false);
+  assert.equal(g.s.items.length, 1);
+  assert.ok(ZOMBIE.kinds.boss.hp > ZOMBIE.kinds.brute.hp);
+  g.destroy();
+});

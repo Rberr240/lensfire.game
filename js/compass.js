@@ -7,6 +7,8 @@ let stamp = 0;
 let started = false;
 let manual = false;  // vue tournée au doigt (pas de capteur)
 let relative = false; // cap relatif (pas aligné sur le nord)
+let offset = 0;       // cartes intégrées : la rue est « devant » quel que soit le nord, et le doigt tourne la vue
+let free = false;     // vue tournée au doigt même avec un capteur
 let lastAbs = 0;      // dernier événement d'orientation absolue reçu
 
 const RAD = Math.PI / 180;
@@ -58,7 +60,13 @@ export function initCompass() {
 
 // Cap actuel, ou null si la boussole ne répond pas.
 export function getHeading() {
-  return heading !== null && (stamp === Infinity || Date.now() - stamp < 3000) ? heading : null;
+  return heading !== null && (stamp === Infinity || Date.now() - stamp < 3000) ? (heading + offset + 720) % 360 : null;
+}
+
+// Carte intégrée : le cap actuel devient `h` (null : retour à la vraie boussole).
+export function setVirtualHeading(h) {
+  free = h !== null; offset = 0;
+  if (h !== null) offset = ((h - (getHeading() ?? 0)) % 360 + 360) % 360;
 }
 
 // Inclinaison actuelle de la caméra en degrés (0 = horizon, + = vers le ciel).
@@ -80,7 +88,7 @@ export function isRelative() { return relative; }
 
 // Sans capteur : on tourne la vue en faisant glisser le doigt (degrés).
 export function nudgeHeading(dh, dp) {
-  if (sensorLive()) return;
+  if (sensorLive()) { if (free) offset = ((offset + dh) % 360 + 360) % 360; return; }
   if (!manual) { manual = true; heading = heading ?? 0; pitch = 0; }
   heading = ((heading + dh) % 360 + 360) % 360;
   pitch = Math.max(-35, Math.min(35, pitch + dp));

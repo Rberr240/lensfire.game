@@ -140,7 +140,8 @@ const SOUNDS = {
   secret() { noise(0.4, 2400, 0.15, 'bandpass'); [440, 554, 659, 880].forEach((f, i) => tone(f, f, 0.3, 0.2, 'sine', 0.3 + i * 0.16)); },
 };
 
-// opts.vol : volume (0 à 1), opts.pan : panoramique (-1 gauche, +1 droite).
+// opts.vol : volume (0 à 1), opts.pan : panoramique (-1 gauche, +1 droite),
+// opts.at : direction [droite, haut, arrière] pour un son 3D.
 // Contexte audio partagé (pour la musique de la cinématique). null tant que le son n'est pas débloqué.
 export function audioCtx() { return ctx; }
 
@@ -149,8 +150,15 @@ export function play(name, opts = null) {
   try {
     if (opts) {
       const g = ctx.createGain(); g.gain.value = Math.max(0, Math.min(1, opts.vol ?? 1));
-      let node = g;
-      if (opts.pan && ctx.createStereoPanner) {
+      if (opts.at) {
+        // Son 3D (HRTF) : au casque, on entend si le zombie est devant, derrière, à gauche ou à droite.
+        const p = ctx.createPanner(); p.panningModel = 'HRTF'; p.rolloffFactor = 0; // volume déjà réglé par la distance
+        const [x, y, z] = opts.at;
+        if (p.positionX) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; } else p.setPosition(x, y, z);
+        // Derrière : un peu étouffé, pour s'entendre aussi sur un haut-parleur.
+        const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = z > 0 ? 1500 : 16000;
+        g.connect(f).connect(p).connect(ctx.destination);
+      } else if (opts.pan && ctx.createStereoPanner) {
         const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, opts.pan));
         g.connect(p); p.connect(ctx.destination);
       } else g.connect(ctx.destination);

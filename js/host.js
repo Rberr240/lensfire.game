@@ -1,8 +1,8 @@
 // Logique de partie, exécutée uniquement sur le téléphone de l'hôte.
 // L'hôte fait autorité : PV, bouclier, éliminations, zone et classement.
 
-import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ, ZOMBIE, SOLO, ITEMS, MISSIONS, BASE, DIFFICULTY, STORY, REMOTE_SPEED } from './config.js';
-import { decodeArena, encodeArena, spawnPoint, findPath, nearestWalkable, randomWalkable, maxAliveFor, walkable } from './arena.js';
+import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ, ZOMBIE, SOLO, ITEMS, MISSIONS, BASE, DIFFICULTY, STORY, BUILTIN, isBuiltin, moveSpeed } from './config.js';
+import { wallBetween, decodeArena, encodeArena, spawnPoint, findPath, nearestWalkable, randomWalkable, maxAliveFor, walkable } from './arena.js';
 
 export function distanceM(a, b) {
   const R = 6371000, rad = Math.PI / 180;
@@ -207,7 +207,8 @@ export class HostGame {
         break;
       case 'remote':
         // Joueur à distance : il n'est pas dans le lieu, il joue dans la carte de l'hôte (joystick).
-        if (this.s.phase === 'lobby' && !p.host) { p.remote = !!m.on; this.push(); }
+        // (L'hôte aussi, sur une carte intégrée : personne n'est « sur place ».)
+        if (this.s.phase === 'lobby' && (!p.host || isBuiltin(this.arena))) { p.remote = !!m.on; this.push(); }
         break;
       case 'mv': {
         // Déplacement d'un joueur à distance : vérifié par l'hôte (vitesse, murs, meubles).
@@ -216,7 +217,7 @@ export class HostGame {
         const now = Date.now(), prev = this.local(id);
         const dt = Math.min(2, (now - (this.mvAt[id] || now - 250)) / 1000);
         let { x, y } = m;
-        const d = Math.hypot(x - prev.x, y - prev.y), max = REMOTE_SPEED * 1.6 * dt + 0.3;
+        const d = Math.hypot(x - prev.x, y - prev.y), max = moveSpeed(this.arena) * 1.6 * dt + 0.3;
         if (d > max) { x = prev.x + ((x - prev.x) / d) * max; y = prev.y + ((y - prev.y) / d) * max; }
         const q = walkable(this.arena, x, y) ? { x, y } : nearestWalkable(this.arena, x, y);
         this.spots[id] = { x: q.x, y: q.y }; this.mvAt[id] = now;
@@ -272,7 +273,8 @@ export class HostGame {
     if (coop && this.arena?.anchor && this.arena.kind === 'outdoor') s.anchor = { ...this.arena.anchor };
     if (!this.arena) for (const p of Object.values(s.players)) p.remote = false; // à distance : seulement avec une carte
     s.zombies = []; s.items = []; s.wave = 0; s.zkills = 0; s.result = null;
-    this.waveLeft = 0; this.nextSpawn = 0; this.nextWave = s.t0 + 3000; this.nextGround = s.t0 + ITEMS.groundEvery;
+    if (isBuiltin(this.arena)) this.spots = {}; // carte intégrée : on repart de l'entrée
+    this.waveLeft = 0; this.bossDue = false; this.nextSpawn = 0; this.nextWave = s.t0 + 3000; this.nextGround = s.t0 + ITEMS.groundEvery;
     if (team) {
       // Équipe vide : on rééquilibre.
       const byTeam = [ids.filter((id) => !s.players[id].team), ids.filter((id) => s.players[id].team)];
@@ -549,7 +551,7 @@ export class HostGame {
   // Position d'un joueur en mètres autour de l'ancre (0,0 sans GPS).
   local(id) {
     const s = this.s, a = this.arena;
-    if (a && s.players[id]?.remote) return this.spots[id] || this.guestSpot(id);
+    if (a && s.players[id]?.remote) return this.spots[id] || (s.players[id].host ? a.spot : null) || this.guestSpot(id);
     if (a && (a.kind === 'indoor' || !s.anchor || !this.pos[id])) {
       // Lieu fermé (ou sans GPS) : position d'alignement ; l'hôte est là où il a fini l'analyse.
       return this.spots[id] || (s.players[id]?.host ? a.spot : null) || this.guestSpot(id);
@@ -615,7 +617,7 @@ export class HostGame {
       this.addXp(by, k.xp + (head ? ZOMBIE.headXp : 0), head ? 'head' : 'kill');
       this.progress(by, head ? 'head' : 'kill');
     }
-    if (Math.random() < ITEMS.dropChance) this.spawnItem(z.x, z.y);
+    if (z.kind === 'boss' || Math.random() < ITEMS.dropChance) this.spawnItem(z.x, z.y);
   }
 
   spawnItem(x, y, kind) {
@@ -658,7 +660,8 @@ export class HostGame {
     const at = this.arena ? spawnPoint(this.arena, alive.map((id) => this.local(id)), Math.random, arc ? { ...near, h, arc } : null) : { x: near.x + Math.sin(ang) * r, y: near.y + Math.cos(ang) * r };
     const w = s.wave;
     const roll = Math.random();
-    const kind = w >= 5 && roll < 0.15 ? 'brute' : w >= 3 && roll < 0.4 ? 'runner' : 'walker';
+    const kind = this.bossDue ? 'boss' : w >= 5 && roll < 0.15 ? 'brute' : w >= 3 && roll < 0.4 ? 'runner' : 'walker';
+    this.bossDue = false;
     const def = ZOMBIE.kinds[kind];
     const hp = Math.round((def.hp + ZOMBIE.hpPerWave * Math.max(0, w - 1)) * this.diff().hp);
     s.zombies.push({
@@ -679,7 +682,9 @@ export class HostGame {
       const { firstWave, perWave } = this.solo() ? SOLO : ZOMBIE;
       this.waveLeft = Math.max(1, Math.round((firstWave + perWave * (s.wave - 1)) * this.diff().count));
       this.nextSpawn = now;
-      this.ev({ e: 'wave', n: s.wave, count: this.waveLeft });
+      this.bossDue = s.wave % ZOMBIE.bossEvery === 0;
+      if (this.bossDue) this.waveLeft++;
+      this.ev({ e: 'wave', n: s.wave, count: this.waveLeft, boss: this.bossDue });
       if (s.wave === STORY.secretWave) {
         for (const [pid, p] of Object.entries(s.players)) {
           if (p.alive && !p.gone && !p.secretFail && !p.secret) { p.secret = true; this.ev({ e: 'secret', id: pid, n: 1 }); }
@@ -700,7 +705,9 @@ export class HostGame {
       for (const p of players) { const d = Math.hypot(p.x - z.x, p.y - z.y); if (d < bd) { bd = d; best = p; } }
       if (!best) { z.vx = 0; z.vy = 0; z.state = 'idle'; z.target = null; continue; }
       z.target = best.id;
-      if (bd > ZOMBIE.attackRange) {
+      // Pas de coup à travers un mur.
+      const walled = this.arena && bd <= ZOMBIE.attackRange && wallBetween(this.arena, z, best) !== null;
+      if (bd > ZOMBIE.attackRange || walled) {
         const sp = def.speed * this.diff().speed;
         // Vers le joueur, ou vers le prochain point du chemin qui contourne les obstacles.
         let goal = best, gd = bd;
@@ -714,7 +721,7 @@ export class HostGame {
           if (nav.path.length > 1) { goal = nav.path[0]; gd = Math.hypot(goal.x - z.x, goal.y - z.y) || 1e-6; }
         }
         z.vx = ((goal.x - z.x) / gd) * sp; z.vy = ((goal.y - z.y) / gd) * sp;
-        const step = goal === best ? Math.min(sp * dt, bd - ZOMBIE.attackRange * 0.8) : Math.min(sp * dt, gd);
+        const step = goal === best ? Math.max(0, Math.min(sp * dt, bd - ZOMBIE.attackRange * 0.8)) : Math.min(sp * dt, gd);
         z.x += (z.vx / sp) * step; z.y += (z.vy / sp) * step;
         z.state = 'walk';
       } else {
@@ -740,7 +747,7 @@ export class HostGame {
     // Ramassage automatique en marchant
     for (const p of players) {
       for (const it of [...s.items]) {
-        if (Math.hypot(it.x - p.x, it.y - p.y) <= ITEMS.pickupRadius) this.onPick(p.id, it.id);
+        if (Math.hypot(it.x - p.x, it.y - p.y) <= (isBuiltin(this.arena) ? BUILTIN.pickup : ITEMS.pickupRadius)) this.onPick(p.id, it.id);
       }
     }
     if (++this.zsteps % ZOMBIE.pushEvery === 0) this.push();

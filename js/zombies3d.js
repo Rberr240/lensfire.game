@@ -97,7 +97,7 @@ export function createZombieView(canvas) {
     renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
   } catch {
     canvas.style.display = 'none';
-    return { update: () => [], raycast: () => null, flash() {}, setVisible() {}, ready: () => false, setArena() {}, setVirtual() {}, impact() {} };
+    return { update: () => [], raycast: () => null, flash() {}, setVisible() {}, ready: () => false, setArena() {}, setVirtual() {}, setScenery() {}, impact() {} };
   }
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -107,9 +107,28 @@ export function createZombieView(canvas) {
   scene.fog = new THREE.Fog(0x8d9196, 22, 75);
   const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 400);
   camera.rotation.order = 'YXZ';
-  scene.add(new THREE.HemisphereLight(0xc9d4e6, 0x3a3228, 1.5));
+  const dayFog = scene.fog;
+  const hemi = new THREE.HemisphereLight(0xc9d4e6, 0x3a3228, 1.5); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff1dc, 1.6); sun.position.set(-3, 8, 4); scene.add(sun);
   const rimL = new THREE.DirectionalLight(0x8fa6c8, 0.6); rimL.position.set(4, 3, -6); scene.add(rimL);
+
+  // Décor d'une carte intégrée : { group, sky, fog, lamps, torch } (js/medina.js), ou null.
+  let scenery = null;
+  const lampLights = [];
+  const torchLight = new THREE.SpotLight(0xfff2dc, 0, 26, 0.42, 0.7, 1.4); torchLight.target.position.set(0, 0, -5);
+  camera.add(torchLight, torchLight.target); scene.add(camera);
+  function setScenery(s) {
+    if (scenery) arenaGroup.remove(scenery.group);
+    scenery = s;
+    if (s) arenaGroup.add(s.group);
+    scene.background = s ? s.sky : null; scene.fog = s ? s.fog : dayFog;
+    hemi.intensity = s ? 0.55 : 1.5; sun.intensity = s ? 0.25 : 1.6; rimL.intensity = s ? 0.5 : 0.6;
+    torchLight.intensity = s ? 26 : 0;
+    // Les 3 lanternes les plus proches éclairent vraiment les zombies.
+    if (s && !lampLights.length) for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffa650, 0, 11, 1.4); lampLights.push(l); scene.add(l); }
+    for (const l of lampLights) l.intensity = s ? 11 : 0;
+    if (wallMesh) wallMesh.visible = !s; // le décor cache déjà les zombies ; les tirs gardent les murs
+  }
 
   // Ombre au sol, sang : géométries et textures partagées.
   const shadowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -204,7 +223,7 @@ export function createZombieView(canvas) {
     if (!geos.length) return;
     const geo = mergeGeometries(geos); geos.forEach((g) => g.dispose());
     geo.computeBoundsTree();
-    wallMesh = new THREE.Mesh(geo, occluderMat); wallMesh.renderOrder = -1;
+    wallMesh = new THREE.Mesh(geo, occluderMat); wallMesh.renderOrder = -1; wallMesh.visible = !scenery;
     arenaGroup.add(wallMesh);
   }
   // Étincelle à l'impact d'une balle sur un mur.
@@ -358,6 +377,7 @@ export function createZombieView(canvas) {
   return {
     ready: () => !!template,
     setArena,
+    setScenery,
     setVirtual(on) { if (virtualOn === !!on) return; virtualOn = !!on; buildVirtual(); },
     setVisible(v) { st.visible = v; canvas.style.opacity = v ? 1 : 0; },
 
@@ -394,6 +414,10 @@ export function createZombieView(canvas) {
       const me = o.me;
       arenaGroup.position.set(-me.x, 0, me.y);
       arenaGroup.updateMatrixWorld(true);
+      if (scenery) {
+        const near = [...scenery.lamps].sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y));
+        lampLights.forEach((l, i) => l.position.set(near[i].x - me.x, near[i].h, me.y - near[i].y));
+      }
       for (const sp of sparks) {
         if (!sp.visible) continue;
         sp.userData.t += dt; sp.material.opacity = Math.max(0, 1 - sp.userData.t * 5); sp.scale.setScalar(0.25 + sp.userData.t * 1.2);
@@ -419,7 +443,7 @@ export function createZombieView(canvas) {
         if (!z.pos) z.pos = { x: tx, y: ty };
         const k = Math.min(1, dt * 6);
         z.pos.x += (tx - z.pos.x) * k; z.pos.y += (ty - z.pos.y) * k;
-        const dist = place(z.holder, z.pos.x, z.pos.y, me, MIN_DIST);
+        const dist = place(z.holder, z.pos.x, z.pos.y, me, scenery ? 1.1 : MIN_DIST);
         // Le zombie regarde sa cible (moi s'il me vise, sinon sa direction).
         let fx = me.x - z.pos.x, fy = me.y - z.pos.y;
         if (zs.target !== o.myId && Math.hypot(zs.vx || 0, zs.vy || 0) > 0.05) { fx = zs.vx; fy = zs.vy; }
@@ -428,7 +452,7 @@ export function createZombieView(canvas) {
         else if (zs.state === 'attack') playAnim(z, 'attack-melee-right');
         else if (zs.state === 'idle') playAnim(z, 'idle');
         else playAnim(z, zs.kind === 'runner' ? 'sprint' : 'walk');
-        z.mixer?.update(dt * (zs.kind === 'brute' ? 0.75 : 1));
+        z.mixer?.update(dt * (zs.kind === 'brute' || zs.kind === 'boss' ? 0.75 : 1));
         // Clignotement rouge quand il est touché, fondu quand il meurt.
         const hit = performance.now() < z.flashUntil;
         if (zs.dead && !z.bled) { z.bled = true; z.poolT = 0; const p = z.holder.position.clone(); p.y = ZOMBIE_H * z.scale * 0.5; bleed(p, 16, 1); }

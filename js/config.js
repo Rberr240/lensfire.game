@@ -1,9 +1,13 @@
 // Réglages du jeu. Tout ce qui touche à l'équilibrage se trouve ici.
 
-export const VERSION = '1.7.1';
+export const VERSION = '1.8.0';
 
 // Joueur à distance (il joue dans la carte de l'hôte avec un joystick) : vitesse de marche, m/s.
 export const REMOTE_SPEED = 1.6;
+// Cartes intégrées (js/maps.js) : on court plus vite, et on ramasse les objets de près.
+export const BUILTIN = { ids: ['medina'], speed: 2.6, pickup: 1.6 };
+export const isBuiltin = (arena) => !!arena && BUILTIN.ids.includes(arena.source);
+export const moveSpeed = (arena) => (isBuiltin(arena) ? BUILTIN.speed : REMOTE_SPEED);
 
 // Préfixe des identifiants PeerJS (évite les collisions avec d'autres applis).
 export const PEER_PREFIX = 'lensfire-v1-';
@@ -120,7 +124,9 @@ export const ZOMBIE = {
     walker: { name: 'Zombie', hp: 40, speed: 0.75, dmg: 9, xp: 10, scale: 1, tint: null },
     runner: { name: 'Coureur', hp: 28, speed: 1.35, dmg: 6, xp: 15, scale: 0.92, tint: [1.25, 0.55, 0.5] },
     brute: { name: 'Brute', hp: 140, speed: 0.5, dmg: 18, xp: 35, scale: 1.45, tint: [0.65, 0.75, 1.2] },
+    boss: { name: 'Colosse', hp: 420, speed: 0.62, dmg: 24, xp: 150, scale: 1.75, tint: [0.7, 0.3, 0.28] },
   },
+  bossEvery: 5,          // un Colosse toutes les 5 vagues (en plus des autres)
   hpPerWave: 6,          // PV ajoutés à chaque vague
   headXp: 5,             // bonus d'XP pour un tir à la tête mortel
 };
