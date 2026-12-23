@@ -359,7 +359,10 @@ async function shareMap(rec) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-export function openArenaScan({ allowSkip = true, current = null } = {}) {
+// getCamera : renvoie le flux caméra du jeu, réutilisé ici (un seul flux à la fois :
+// sur iPhone un second flux coupe le premier, sur Android il est refusé).
+// releaseCamera : libère ce flux avant le scan 3D (WebXR ouvre lui-même la caméra).
+export function openArenaScan({ allowSkip = true, current = null, getCamera, releaseCamera } = {}) {
   initCompass();
   return new Promise((resolve) => {
     const root = document.createElement('div');
@@ -378,7 +381,7 @@ export function openArenaScan({ allowSkip = true, current = null } = {}) {
     document.body.appendChild(root);
     const $ = (s) => root.querySelector(s);
     const panel = $('.ascan-panel'), cam = $('.ascan-cam');
-    let stream = null, gpsWatch = null, raf = 0, kind = null, gps = null, closed = false;
+    let gpsWatch = null, raf = 0, kind = null, gps = null, closed = false;
     const ui = { root, obsKind: 'low', xrStop: null };
     ui.flash = (t) => { const f = $('.ascan-flash'); f.textContent = t; f.classList.add('on'); clearTimeout(ui._ft); ui._ft = setTimeout(() => f.classList.remove('on'), 1400); };
     ui.progress = (k, text, canFinish) => {
@@ -390,7 +393,7 @@ export function openArenaScan({ allowSkip = true, current = null } = {}) {
     const cleanup = () => {
       closed = true; cancelAnimationFrame(raf);
       if (gpsWatch !== null) navigator.geolocation?.clearWatch(gpsWatch);
-      stream?.getTracks().forEach((t) => t.stop());
+      cam.srcObject = null; // le flux appartient au jeu : on ne l'arrête pas
       ui.xrStop?.(true);
       root.remove();
     };
@@ -400,10 +403,10 @@ export function openArenaScan({ allowSkip = true, current = null } = {}) {
     async function camera(on) {
       root.classList.toggle('live', on);
       if (!on) return;
-      if (stream) return;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-        cam.srcObject = stream; await cam.play().catch(() => {});
+        const stream = await getCamera();
+        if (closed) return;
+        if (cam.srcObject !== stream) cam.srcObject = stream; await cam.play().catch(() => {});
       } catch { ui.flash('Caméra indisponible : tu peux quand même entrer la carte à la main.'); }
     }
 
@@ -422,7 +425,7 @@ export function openArenaScan({ allowSkip = true, current = null } = {}) {
           <button data-k="outdoor"><svg viewBox="0 0 24 24"><circle cx="17" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2 20l6-8 4 5 3-3 7 6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><b>Lieu ouvert</b><small>Rue calme, parc, terrain, plage</small></button>
         </div>
         ${current ? '<button class="btn" data-a="keep">Garder la carte actuelle</button>' : ''}
-        ${allowSkip ? '<button class="link" data-a="skip">Jouer sans analyser le lieu</button>' : ''}`;
+        ${allowSkip ? '<button class="btn" data-a="skip">Jouer sans analyser le lieu</button>' : ''}`;
       const detect = Promise.all([sampleGps(3500), xrSupported()]);
       panel.querySelectorAll('[data-k]').forEach((b) => { b.onclick = async () => { kind = b.dataset.k; b.classList.add('wait'); await detect; if (!closed) chooseMethod(); }; });
       panel.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => { const m = listMaps().find((x) => x.id === b.dataset.map); if (m) showResult(decodeArena(m.enc), m); }; });
@@ -477,6 +480,7 @@ export function openArenaScan({ allowSkip = true, current = null } = {}) {
       bindObs();
       panel.querySelector('[data-a="xr-done"]').onclick = () => ui.xrStop?.(false);
       panel.querySelector('[data-a="xr-cancel"]').onclick = () => { ui.xrStop?.(true); chooseMethod(); };
+      cam.srcObject = null; releaseCamera?.();
       try {
         const a = await runXrScan(ui, kind, kind === 'outdoor' && gps ? { lat: gps.lat, lon: gps.lon } : null);
         ui.xrStop = null;

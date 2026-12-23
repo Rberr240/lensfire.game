@@ -42,8 +42,15 @@ const saveProfile = () => store.set('profile', profile);
 // Base : point GPS posé par le joueur, gardé d'une partie à l'autre.
 let myBase = store.get('base', null);
 
-// Champ de vision horizontal approximatif de la caméra arrière (degrés).
-const CAMERA_HFOV = 65;
+// Champ de vision approximatif de la caméra arrière sur son grand côté (degrés).
+const CAMERA_FOV_LONG = 65;
+// Champ horizontal de l'image : 65° à l'horizontale, environ 39° à la verticale
+// (l'image est alors plus haute que large).
+function camHfov() {
+  const { w, h } = local.frame;
+  if (!w || !h || w >= h) return CAMERA_FOV_LONG;
+  return 2 * Math.atan(Math.tan(CAMERA_FOV_LONG / 2 * Math.PI / 180) * w / h) * 180 / Math.PI;
+}
 
 const outfitHtml = (p, cls = '') => `<span class="outfit ${cls}"><i style="background:${css(p.color)}"></i><i ${p.bottom ? `style="background:${css(p.bottom)}"` : 'class="none"'}></i></span>`;
 let weaponView = null;
@@ -88,6 +95,7 @@ const isAlly = (pid) => teamMode() && pid !== myId() && state.players[pid]?.team
 const SCREENS = ['home', 'howto', 'profile', 'story', 'test', 'lobby', 'scan', 'loading', 'end'];
 function show(name) {
   for (const s of SCREENS) $('screen-' + s).classList.toggle('hidden', s !== name);
+  if (name === 'home') stopCamera(); // batterie : pas de caméra allumée sur l'accueil
 }
 function loading(text) { $('loading-text').textContent = text; show('loading'); }
 
@@ -101,17 +109,32 @@ function goFullscreen() {
   const el = document.documentElement;
   try {
     const p = (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el);
-    p?.then?.(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
+    p?.catch?.(() => {});
   } catch { /* non supporté (iPhone) */ }
 }
 
 async function keepAwake() {
   try { if (!wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch { /* ignore */ }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && local.inGame) keepAwake(); });
+document.addEventListener('visibilitychange', () => { 
+  if (document.hidden || !local.inGame) return;
+  keepAwake();
+  // Le téléphone peut couper la caméra pendant un appel ou un changement d'application.
+  if (!local.fakeBodies) ensureCamera().then(() => video.play()).catch(() => {});
+});
 
 // ---------- Caméra ----------
-async function ensureCamera() {
+let cameraOpening = null; // ouverture en cours, partagée : jamais deux flux à la fois
+function ensureCamera() {
+  cameraOpening ||= openCamera().finally(() => { cameraOpening = null; });
+  return cameraOpening;
+}
+function stopCamera() {
+  stream?.getTracks().forEach((t) => t.stop());
+  stream = null; video.srcObject = null;
+}
+const scanCamera = { getCamera: async () => { await ensureCamera(); return stream; }, releaseCamera: stopCamera };
+async function openCamera() {
   if (stream && stream.getVideoTracks().some((t) => t.readyState === 'live')) return;
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Caméra indisponible : ouvre la page en HTTPS dans Chrome ou Safari.');
   try {
@@ -296,23 +319,25 @@ $('btn-training').onclick = () => {
   startGame();
 };
 
-// Zombies en solo : partie locale, sans réseau.
-$('btn-zombie-solo').onclick = async () => {
+// Zombies en solo : partie locale, sans réseau. On joue directement, sans rien analyser ;
+// le second bouton permet d'analyser son lieu ou de reprendre une carte enregistrée.
+$('btn-zombie-solo').onclick = () => soloGame(false);
+$('btn-solo-map').onclick = () => soloGame(true);
+async function soloGame(withMap) {
   unlockAudio(); initCompass(); const name = readName(); if (!name) return;
   ensureZombieView(); // précharge le modèle 3D pendant l'intro
   await maybeIntro();
-  // Analyse du lieu (seul celui qui lance la partie l'analyse) ; « Jouer sans analyser » possible.
-  const scan = params.has('demo') ? { arena: null } : await openArenaScan({ allowSkip: true });
-  if (!scan) return;
+  const scan = withMap ? await openArenaScan({ allowSkip: true, ...scanCamera }) : { arena: null };
+  if (!scan) { stopCamera(); return; }
   goFullscreen(); loading('Position GPS…');
   const s = localSession(name, me.color);
   bindSession(s);
   if (scan.arena) s.send({ t: 'arena', arena: encodeArena(scan.arena) });
   s.game.setSettings({ mode: 'zombie', hide: 5, duration: 600, hp: 100 });
-  const center = await getPosition(6000);
+  const center = scan.arena?.kind === 'indoor' ? null : await getPosition(4000);
   if (!s.game.start(center)) { show('home'); $('home-error').textContent = 'Impossible de lancer la partie.'; return; }
-  if (!center) toast('GPS indisponible : les zombies viendront vers toi, sans déplacement réel.', 4000);
-};
+  if (!center && !scan.arena) toast('GPS indisponible : les zombies viendront vers toi, sans déplacement réel.', 4000);
+}
 
 // Statistiques de la partie en cours, ajoutées au profil à la fin (ou en quittant).
 function flushRun() {
@@ -404,13 +429,14 @@ document.querySelector('#screen-story .back').onclick = () => show('home');
 
 // ---------- Guide du test dehors ----------
 const TESTS = [
-  { k: 'scanin', t: 'Analyser un lieu fermé (salon, garage)', d: 'Zombies solo → Lieu fermé. Android : « Scanner en 3D », balaie le sol puis le bas des murs 30 à 60 s. iPhone : « Viser », touche « Coin » sur chaque coin au ras du sol, puis « Obstacle » sur les meubles. La carte ressemble à la pièce ? Qualité affichée ?' },
+  { k: 'scanin', t: 'Analyser un lieu fermé (salon, garage)', d: 'Accueil → « Solo avec un scan ou une carte » → Lieu fermé. Android : « Scanner en 3D », balaie le sol puis le bas des murs 30 à 60 s. iPhone : « Viser », touche « Coin » sur chaque coin au ras du sol, puis « Obstacle » sur les meubles. La carte ressemble à la pièce ? Qualité affichée ?' },
   { k: 'scanout', t: 'Analyser un lieu ouvert (rue calme, parc)', d: 'Lieu ouvert → « Faire le tour à pied » (marche le long du bord, GPS) ou « Zone ronde ». La surface affichée est à peu près juste ?' },
   { k: 'guest', t: 'Invité sans scan', d: 'L\'hôte analyse le lieu dans le salon, l\'ami rejoint avec le code : il voit « Carte reçue de l\'hôte » et n\'a rien à scanner. Au départ, il se place à droite de l\'hôte et touche « Aligné ».' },
   { k: 'maps', t: 'Carte enregistrée (base de jeu)', d: 'Après une analyse, donne un nom à la carte et utilise-la. Plus tard, « Analyser le lieu ou choisir une carte » → « Mes cartes » : elle est là, sans rescanner ? Le bouton ⇪ l\'envoie à un ami (fichier), qui peut l\'importer.' },
   { k: 'remote', t: 'Joueur à distance', d: 'L\'ami est ailleurs (autre pièce, autre ville). Dans le salon, il coche « Je joue à distance ». En jeu : il voit la pièce de l\'hôte par-dessus sa caméra, regarde autour en tournant le téléphone, avance et recule au joystick, ne traverse pas les murs. L\'hôte le voit en avatar au bon endroit ?' },
   { k: 'walls', t: 'Zombies et murs', d: 'Les zombies contournent le canapé au lieu de le traverser ? Un zombie derrière un mur est caché ? Tirer sur un mur fait des étincelles et ne tue pas le zombie derrière ?' },
-  { k: 'solo', t: 'Zombies solo, chacun 2 min', d: 'Les zombies restent à peu près à leur place quand tu tournes sur toi ? Ils marchent vers toi ? Le bouton FEU les touche ?' },
+  { k: 'portrait', t: 'Jouer à la verticale', d: 'Rotation du téléphone verrouillée : tout est lisible, rien ne se chevauche, et les zombies restent bien placés dans l\'image ?' },
+  { k: 'solo', t: 'Zombies solo, chacun 2 min', d: 'La partie démarre sans rien scanner ? Les 2 premiers zombies arrivent devant toi ? Les flèches t\'aident à trouver les autres ? Les zombies restent à peu près à leur place quand tu tournes sur toi ? Ils marchent vers toi ? Le bouton FEU les touche ?' },
   { k: 'coop', t: 'Zombies en coopération à 2–4', d: 'Créer une partie, mode « Zombies · coopération ». Tout le monde voit les zombies au même endroit (montrez-vous un zombie du doigt) ?' },
   { k: 'kill', t: 'Tuer des zombies, gagner de l\'XP', d: 'Tête ×2, barre d\'XP qui avance, mission « Tue 10 zombies » qui progresse, niveau gagné.' },
   { k: 'item', t: 'Ramasser un objet en marchant', d: 'Marche jusqu\'au faisceau lumineux : ramassé à moins de 5 m ? Sinon, le bouton « Ramasser » en le visant.' },
@@ -443,10 +469,10 @@ $('btn-diag').onclick = async () => {
   const add = (ok, name, info, tip) => { out.push({ ok, name, info, tip }); renderDiag(out); };
   add(window.isSecureContext, 'Page sécurisée (HTTPS)', location.protocol, 'Ouvre le lien en https://');
   try {
-    const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-    const t = st.getVideoTracks()[0], set = t.getSettings();
+    await ensureCamera();
+    const set = stream.getVideoTracks()[0].getSettings();
     add(true, 'Caméra arrière', `${set.width || '?'}×${set.height || '?'}`);
-    st.getTracks().forEach((x) => x.stop());
+    stopCamera();
   } catch { add(false, 'Caméra arrière', 'refusée ou absente', 'Autorise la caméra pour ce site dans les réglages du navigateur.'); }
   const pos = await new Promise((res) => {
     if (!navigator.geolocation) return res(null);
@@ -776,7 +802,7 @@ function renderArenaBox() {
   if (a) drawArenaMini($('arena-mini'), a);
   $('arena-status').textContent = a
     ? `${arenaLabel(a)}.${host ? '' : ' Carte reçue de l\'hôte : tu n\'as rien à analyser.'}${a.kind === 'indoor' && !host ? ' Au début de la partie, place-toi à côté de l\'hôte.' : ''}`
-    : host ? 'Recommandé : analyse le lieu pour que les zombies contournent les murs et les meubles. Les autres joueurs recevront ta carte.'
+    : host ? 'Facultatif : tu peux lancer la partie directement. Si tu analyses le lieu, les zombies contourneront les murs et les meubles, et les autres joueurs recevront ta carte.'
       : 'L\'hôte n\'a pas encore analysé le lieu. Tu n\'as rien à faire : sa carte te sera envoyée.';
   $('btn-arena').classList.toggle('hidden', !host);
   $('btn-arena-text').textContent = a ? 'Changer de lieu' : 'Analyser le lieu ou choisir une carte';
@@ -791,7 +817,9 @@ $('in-remote').onchange = () => session?.send({ t: 'remote', on: $('in-remote').
 $('btn-arena').onclick = async () => {
   if (!session?.isHost) return;
   unlockAudio();
-  const res = await openArenaScan({ allowSkip: true, current: local.arena });
+  const res = await openArenaScan({ allowSkip: true, current: local.arena, ...scanCamera });
+  // Le scan 3D a pu fermer la caméra : on la rouvre pour la partie.
+  if (session) ensureCamera().catch((err) => { $('lobby-error').textContent = err.message; });
   if (!res || !session) return;
   session.send({ t: 'arena', arena: res.arena ? encodeArena(res.arena) : null });
 };
@@ -955,6 +983,7 @@ function onZombieEvent(ev, id, nm) {
       return true;
     case 'zattack':
       spatial('zattack', ev.zid);
+      if (ev.victim === id) { local.hitBy = ev.zid; local.hitUntil = performance.now() + 900; }
       return true;
     case 'zkill': {
       const kind = ZOMBIE.kinds[ev.kind]?.name || 'Zombie';
@@ -1318,7 +1347,7 @@ stage.addEventListener('pointermove', (e) => {
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (!drag.moved && Math.hypot(dx, dy) < 10) return;
   drag.moved = true; drag.x = e.clientX; drag.y = e.clientY;
-  const degPerPx = CAMERA_HFOV / Math.max(1, stage.clientWidth);
+  const degPerPx = camHfov() / Math.max(1, stage.clientWidth);
   nudgeHeading(-dx * degPerPx, dy * degPerPx);
 });
 for (const evName of ['pointerup', 'pointercancel', 'pointerleave']) {
@@ -1554,7 +1583,7 @@ function identify(bodies) {
   for (const b of bodies) {
     if (b.fixedId !== undefined) { b.playerId = b.fixedId; continue; }
     // Direction dans laquelle on voit ce corps : cap de la caméra + décalage dans l'image.
-    const aim = located ? (heading + (((b.sh.x + b.hip.x) / 2) / local.frame.w - 0.5) * CAMERA_HFOV + 360) % 360 : null;
+    const aim = located ? (heading + (((b.sh.x + b.hip.x) / 2) / local.frame.w - 0.5) * camHfov() + 360) % 360 : null;
     // Corps perdu de vue depuis un instant : on garde l'identité déjà votée.
     const seen = b.stale ? null : matchPlayer(b, cands, COLOR_MATCH_MAX, aim)?.id ?? null;
     const voted = voteIdentity(b, seen);
@@ -1597,7 +1626,7 @@ function drawOverlay() {
   if (coopMode()) drawZombieHud(W, H, zoom);
   if (!training && radarLeft() > 0) {
     octx.translate(ox, oy);
-    drawRadarMarkers(octx, { state, myId: myId(), myPos, heading: getHeading(), viewW: vw * sc, viewH: vh * sc, fov: CAMERA_HFOV, zoom, skip: new Set(local.bodies.map((b) => b.playerId).filter(Boolean)) });
+    drawRadarMarkers(octx, { state, myId: myId(), myPos, heading: getHeading(), viewW: vw * sc, viewH: vh * sc, fov: camHfov(), zoom, skip: new Set(local.bodies.map((b) => b.playerId).filter(Boolean)) });
   }
 }
 
@@ -1738,7 +1767,7 @@ function coopFrame(now) {
   }
   local.zscreen = zombieView.update(now, {
     zombies: state.zombies || [], items: state.items || [], bases, me: m, myId: myId(), mates,
-    heading: getHeading() ?? 0, pitch: getPitch(), hfov: CAMERA_HFOV, frame: local.frame,
+    heading: getHeading() ?? 0, pitch: getPitch(), hfov: camHfov(), frame: local.frame,
     extrap: Math.max(0, (hostNow() - state.now) / 1000),
   });
   // Objet visé à portée : bouton « Ramasser ».
@@ -1771,22 +1800,36 @@ function drawZombieHud(W, H, zoom) {
   }
   const m = local.meLocal, heading = getHeading() ?? 0;
   if (!m || zoom > 1) return;
+  // Flèches au bord de l'écran vers les zombies hors du champ : les 3 plus proches de
+  // chaque côté, avec leur distance. Celle du zombie qui vient de frapper clignote en grand.
+  const { w: vw, h: vh } = local.frame, shown = W / (vw * Math.max(W / vw, H / vh)); // part de l'image visible (recadrage)
+  const half = Math.atan(Math.tan(camHfov() / 2 * Math.PI / 180) * shown) * 180 / Math.PI, t = performance.now(), sides = { left: [], right: [] };
   for (const z of state.zombies || []) {
     if (z.dead) continue;
     const dx = z.x - m.x, dy = z.y - m.y, d = Math.hypot(dx, dy);
-    if (d > 20) continue;
+    if (d > 45) continue;
     const rel = ((Math.atan2(dx, dy) * 180 / Math.PI - heading + 540) % 360) - 180;
-    if (Math.abs(rel) < CAMERA_HFOV / 2) continue;
-    // Flèche rouge sur le bord gauche ou droit (le bas est pris par le HUD),
-    // plus basse quand le zombie est derrière, plus opaque quand il est proche.
-    const right = rel > 0, back = (Math.abs(rel) - CAMERA_HFOV / 2) / (180 - CAMERA_HFOV / 2);
-    const x = right ? W - 30 : 30, y = H * (0.42 + back * 0.18);
-    octx.save();
-    octx.globalAlpha = Math.max(0.4, 1 - d / 20);
-    octx.translate(x, y); octx.rotate(right ? Math.PI / 2 : -Math.PI / 2);
-    octx.fillStyle = '#ff3b4e'; octx.strokeStyle = '#fff'; octx.lineWidth = 2;
-    octx.beginPath(); octx.moveTo(0, -14); octx.lineTo(11, 8); octx.lineTo(-11, 8); octx.closePath(); octx.fill(); octx.stroke();
-    octx.restore();
+    if (Math.abs(rel) < half) continue;
+    sides[rel > 0 ? 'right' : 'left'].push({ d, behind: Math.abs(rel) > 130, hit: z.id === local.hitBy && t < local.hitUntil });
+  }
+  for (const [side, list] of Object.entries(sides)) {
+    const right = side === 'right';
+    list.sort((a, b) => (b.hit - a.hit) || a.d - b.d).slice(0, 3).forEach((z, i) => {
+      const near = z.d < 8, k = (z.hit ? 1.7 : near ? 1.35 : 1.1) * (near || z.hit ? 1 + 0.12 * Math.sin(t / 90) : 1);
+      octx.save();
+      octx.globalAlpha = near || z.hit ? 1 : Math.max(0.65, 1 - z.d / 60);
+      octx.translate(right ? W - 28 : 28, H * 0.33 + i * 50);
+      octx.save();
+      octx.rotate(right ? Math.PI / 2 : -Math.PI / 2); octx.scale(k, k);
+      octx.fillStyle = near || z.hit ? '#ff2438' : '#ff8a2b'; octx.strokeStyle = '#fff'; octx.lineWidth = 2;
+      octx.beginPath(); octx.moveTo(0, -15); octx.lineTo(13, 9); octx.lineTo(0, 3); octx.lineTo(-13, 9); octx.closePath(); octx.fill(); octx.stroke();
+      octx.restore();
+      octx.font = '800 13px system-ui, sans-serif'; octx.textAlign = right ? 'right' : 'left'; octx.textBaseline = 'middle';
+      const label = `${Math.round(z.d)} m${z.behind ? ' · derrière' : ''}`, x = right ? -24 : 24;
+      octx.lineWidth = 3; octx.strokeStyle = 'rgba(0,0,0,.8)'; octx.strokeText(label, x, 0);
+      octx.fillStyle = '#fff'; octx.fillText(label, x, 0);
+      octx.restore();
+    });
   }
 }
 
@@ -1824,6 +1867,7 @@ function loop(now) {
   if (local.healStart && now - local.healStart >= RULES.healTime) { local.healStart = 0; session?.send({ t: 'heal' }); }
   if (local.healStart && !canPlay()) local.healStart = 0;
 
+  if (session?.isHost && coopMode() && !local.remote && getHeading() !== null && now - (local.lastLook || 0) > 250) { local.lastLook = now; session.send({ t: 'look', h: Math.round(getHeading()) }); }
   if (session && myPos && now - local.lastPos > 2000) { local.lastPos = now; session.send({ t: 'pos', ...myPos }); }
 
   renderProgress(now); renderClock(); drawOverlay(); renderRadar(now);

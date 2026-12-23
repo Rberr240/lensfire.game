@@ -12,7 +12,7 @@
 > Ce fork ajoute un **mode zombies en coopération** : zombies virtuels en réalité augmentée, bouton de tir,
 > XP et niveaux, objets à ramasser, missions, base personnelle et sons. Voir [Mode zombies](#mode-zombies-fork).
 
-Lensfire est un jeu de tir en réalité augmentée qui se joue **dans le navigateur du téléphone**, tenu à l'horizontale. Pas d'application à installer, pas de compte, pas de serveur : tu partages un lien, tes amis l'ouvrent, et la partie commence.
+Lensfire est un jeu de tir en réalité augmentée qui se joue **dans le navigateur du téléphone**, tenu à la verticale ou à l'horizontale. Pas d'application à installer, pas de compte, pas de serveur : tu partages un lien, tes amis l'ouvrent, et la partie commence.
 
 ## ▶ [Jouer maintenant : monsieuripip.github.io/lensfire](https://monsieuripip.github.io/lensfire/)
 
@@ -258,6 +258,9 @@ Choisis **Zombies · coopération** dans le salon (l'hôte peut lancer seul), ou
 - **Carte simplifiée** (`js/arena.js`, testée dans `tests/`) : contour, obstacles en boîtes (hauteur → bas ou haut), grille de navigation (0,25 m dedans, 0,5–1 m dehors). Envoyée aux invités en JSON compact versionné (`v`, valeurs vérifiées et bornées), la grille est recalculée chez eux.
 - **Invités et alignement.** Dans un lieu fermé, le GPS est trop imprécis : chaque invité se place juste à droite de l'hôte, regarde dans la même direction et touche **Aligné**. Dehors, le GPS place chacun.
 - **Zombies sur la carte.** Apparition hors de vue des joueurs et dans la zone ; chemin A* (8 directions, sans couper les coins, lissé) qui contourne les meubles ; zombies cachés derrière un grand meuble ou un mur ; balles arrêtées par les murs (étincelles, son de ricochet) grâce à three-mesh-bvh ; nombre de zombies selon la surface ; minimap avec le contour et les obstacles.
+- **Jouer sans scanner (v1.7.1).** « Zombies solo » démarre directement ; « Solo avec un scan ou une carte » ouvre l'analyse et « Mes cartes ». Dans le salon, l'analyse est facultative.
+- **Joueur seul (v1.7.1).** Réglages `SOLO` dans `js/config.js` : 2 zombies à la vague 1, devant le joueur, à 18–26 m, puis un arc de plus en plus large ; dégâts divisés par deux. Des flèches avec la distance montrent les zombies hors champ.
+- **Vertical et caméra (v1.7.1).** Le jeu se joue dans les deux sens (le champ de la caméra est recalculé). Un seul flux caméra est ouvert, partagé entre le salon, l'analyse et la partie, et coupé sur l'accueil.
 - **Cartes enregistrées (v1.7).** « Utiliser cette carte » garde le lieu dans le téléphone comme **base de jeu**, avec un nom (12 cartes au plus, `localStorage`, quelques Ko chacune). Au prochain « Analyser le lieu ou choisir une carte », la liste **Mes cartes** permet de rejouer sans rescanner. ⇪ envoie la carte en fichier `.lensfire.json` (feuille de partage du téléphone) ; « Importer une carte » la relit (format versionné, valeurs vérifiées). Aucun serveur.
 - **Joueur à distance (v1.7).** Un invité qui n'est pas dans le lieu coche **Je joue à distance** dans le salon (possible seulement quand l'hôte a une carte). En jeu, il garde sa caméra allumée et voit la pièce de l'hôte dessinée par-dessus (sol carrelé, murs, meubles) ; il regarde autour en tournant le téléphone (boussole et gyroscope, ou glisser le doigt) et se déplace au **joystick** (ou ZQSD / flèches sur ordinateur), à 1,6 m/s, en glissant le long des murs. Sa position est envoyée 8 fois par seconde et **vérifiée par l'hôte** (vitesse maximale, jamais dans un mur ou un meuble). L'hôte publie la position de chacun sur la carte : les joueurs sur place voient les joueurs à distance en **avatar**, et le joueur à distance voit tout le monde. Zombies, tirs, murs, objets, missions : tout fonctionne pareil pour lui.
 - **Démo lieu scanné :** `?demo=splat` (ou « Voir le lieu en 3D » après une analyse) affiche le lieu en splats gaussiens avec [Spark](https://github.com/sparkjsdev/spark), chargé seulement à ce moment-là. « Ouvrir mon scan » lit un fichier `.ply` / `.spz` / `.splat` exporté d'une appli de scan, sans l'envoyer nulle part.
@@ -272,7 +275,7 @@ Sur l'accueil, **Test dehors** ouvre un guide :
 
 1. **Vérifier mon téléphone** : HTTPS, caméra arrière, précision GPS, boussole, 3D, micro, vibrations, avec la solution en cas de problème.
 2. **Avant de sortir** : batterie, écouteurs, lieu dégagé, même réseau.
-3. **Liste de 17 tests** à cocher (analyse d'un lieu fermé, carte enregistrée, joueur à distance, d'un lieu ouvert, invité sans scan, zombies et murs, zombies solo, coopération, XP, objets, base, histoire, chat/voix, sons, difficulté, battle royale, batterie) et une zone de remarques, gardées dans le téléphone.
+3. **Liste de 18 tests** à cocher (jeu à la verticale, analyse d'un lieu fermé, carte enregistrée, joueur à distance, d'un lieu ouvert, invité sans scan, zombies et murs, zombies solo, coopération, XP, objets, base, histoire, chat/voix, sons, difficulté, battle royale, batterie) et une zone de remarques, gardées dans le téléphone.
 4. **Copier le rapport** : résultats + appareil + remarques, à coller dans un message.
 
 ## Sécurité et bon sens

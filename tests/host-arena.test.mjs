@@ -109,3 +109,53 @@ test('joueur à distance : seulement un invité, déplacements vérifiés par l\
   assert.deepEqual(g.local('host'), h0);
   g.destroy();
 });
+
+// ---------- Joueur seul ----------
+function soloAt(h, arena = null) {
+  const g = new HostGame(() => {});
+  g.destroy(); // pas de minuteurs : chaque pas est lancé par le test
+  g.join('host', 'Seul', [200, 0, 0], true);
+  if (arena) g.handle('host', { t: 'arena', arena });
+  g.setSettings({ mode: 'zombie', hide: 0, duration: 600 });
+  g.start(null); g.s.phase = 'playing';
+  g.handle('host', { t: 'look', h });
+  return g;
+}
+
+test('solo : 2 zombies à la vague 1, devant le joueur et loin', () => {
+  for (const h of [0, 90, 200, 350]) {
+    const g = soloAt(h);
+    g.nextWave = 0; g.zTick();
+    assert.equal(g.s.wave, 1);
+    assert.equal(g.waveLeft + g.s.zombies.length, 2);
+    for (let i = 0; i < 30; i++) g.spawnZombie(Date.now());
+    for (const z of g.s.zombies.slice(1)) {
+      const d = Math.hypot(z.x, z.y), rel = ((Math.atan2(z.x, z.y) * 180 / Math.PI - h + 900) % 360) - 180;
+      assert.ok(d >= 17.9 && d <= 26.1, `distance ${d}`);
+      assert.ok(Math.abs(rel) <= 12.1, `angle ${rel}`);
+    }
+    g.destroy();
+  }
+});
+
+test('solo sur une carte : les premiers zombies apparaissent du côté regardé', () => {
+  const open = encodeArena(buildArena({ kind: 'indoor', poly: rectPoly(10, 10), obstacles: [], spot: { x: 0, y: 0 }, quality: 80, source: 'test' }));
+  const g = soloAt(90, open); g.s.wave = 1;
+  for (let i = 0; i < 20; i++) g.spawnZombie(Date.now());
+  assert.ok(g.s.zombies.every((z) => z.x > 0), 'à l\'est');
+  g.destroy();
+});
+
+test('dégâts réduits seul, normaux à deux ; pas de coup dès le contact', () => {
+  const hit = (two) => {
+    const g = soloAt(0); if (two) { g.s.players.b = { ...g.s.players.host, name: 'b', host: false, alive: false }; }
+    g.waveLeft = 0; g.nextWave = Infinity;
+    const z = { id: 5, kind: 'walker', x: 0, y: 1, hp: 40, max: 40, state: 'walk', lastAtk: 0, dead: false, vx: 0, vy: 0 };
+    g.s.zombies = [z]; const p = g.s.players.host, before = p.hp + p.shield;
+    g.zTick(); assert.equal(p.hp + p.shield, before, 'élan avant le premier coup');
+    z.lastAtk -= 2000; g.zTick(); g.destroy();
+    return before - p.hp - p.shield;
+  };
+  assert.equal(hit(true), 9);
+  assert.equal(hit(false), 5);
+});

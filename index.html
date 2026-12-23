@@ -157,6 +157,7 @@
           <input id="in-name" maxlength="14" autocomplete="nickname" placeholder="Ton pseudo">
         </label>
         <button id="btn-zombie-solo" class="btn primary big toxic"><svg viewBox="0 0 24 24"><use href="#i-skull"/></svg>Zombies solo</button>
+        <button id="btn-solo-map" class="link">Solo avec un scan ou une carte</button>
         <button id="btn-create" class="btn big">Créer une partie</button>
         <div class="divider"><span>ou rejoindre un ami</span></div>
         <div class="join">
@@ -186,12 +187,12 @@
           <li><b>Une tenue par joueur.</b> Le jeu reconnaît chaque joueur à sa tenue, haut et bas. Plus vos hauts sont de couleurs différentes, mieux c'est.</li>
           <li><b>Un lien pour tous.</b> Un joueur crée la partie et partage le lien ou le code à 5 caractères.</li>
           <li><b>Scannez-vous.</b> Dans le salon, touche « Scanner une tenue », vise un joueur de la tête aux genoux et valide. Faites-le pour chacun.</li>
-          <li><b>Visez, touchez l'écran.</b> Téléphone à l'horizontale. Un toucher tire, un appui long tire en rafale avec le fusil. Tête ×2, bras et jambes ×0,6.</li>
+          <li><b>Visez, touchez l'écran.</b> Téléphone à la verticale ou à l'horizontale. Un toucher tire, un appui long tire en rafale avec le fusil. Tête ×2, bras et jambes ×0,6.</li>
           <li><b>Trois armes.</b> Fusil, sniper à lunette et pistolet. Le bouton de visée zoome et resserre le tir.</li>
           <li><b>Survivre.</b> Bouclier, kits de soin (4 s sans tirer), ravitaillement toutes les 90 s. Chaque élimination te rend bouclier, munitions et soin.</li>
           <li><b>Trois modes.</b> Battle royale (le dernier en vie gagne), Capture du drapeau et Roi de la colline. Dans les deux derniers, on joue en deux équipes et on réapparaît 10 s après avoir été éliminé. Les drapeaux et la colline sont des points GPS posés dans le salon.</li>
           <li><b>Mode zombies.</b> En coopération (ou seul avec « Zombies solo »), des zombies virtuels apparaissent autour de vous dans la caméra et marchent vers le joueur le plus proche. Le bouton FEU tire, la tête compte double. Chaque zombie tué donne de l'XP, gardée dans le téléphone (niveaux). Des vagues de plus en plus grosses arrivent ; survivez jusqu'à la fin du temps. Les armes se débloquent avec le niveau : pistolet, fusil (niv. 2), fusil à pompe (niv. 3), sniper (niv. 5). Tes statistiques sont dans « Mon profil ». Sans boussole, fais glisser le doigt pour tourner la vue.</li>
-          <li><b>Analyser le lieu.</b> Avant une partie zombies, celui qui lance la partie analyse le lieu : fermé (salon, garage) ou ouvert (rue calme, parc). Android : scan 3D de 30 à 60 s. iPhone : vise le pied de chaque coin de la pièce. Dehors : fais le tour de la zone à pied. Ceux qui rejoignent avec le code reçoivent la carte et n'ont rien à scanner ; dans un lieu fermé, ils se placent à droite de l'hôte et touchent « Aligné ». Les zombies contournent alors les meubles et les balles s'arrêtent sur les murs.</li>
+          <li><b>Analyser le lieu.</b> C'est facultatif : « Zombies solo » démarre directement. Pour que les zombies tiennent compte des murs, celui qui lance la partie peut analyser le lieu (« Solo avec un scan ou une carte », ou dans le salon) : fermé (salon, garage) ou ouvert (rue calme, parc). Android : scan 3D de 30 à 60 s. iPhone : vise le pied de chaque coin de la pièce. Dehors : fais le tour de la zone à pied. Ceux qui rejoignent avec le code reçoivent la carte et n'ont rien à scanner ; dans un lieu fermé, ils se placent à droite de l'hôte et touchent « Aligné ». Les zombies contournent alors les meubles et les balles s'arrêtent sur les murs.</li>
           <li><b>Cartes et joueurs à distance.</b> Chaque lieu analysé est gardé dans le téléphone comme une carte de jeu, avec un nom : « Mes cartes » permet d'y rejouer sans rescanner, et ⇪ l'envoie à un ami. Un ami qui n'est pas sur place rejoint avec le code et coche « Je joue à distance » : il voit la pièce de l'hôte en 3D par-dessus sa caméra, regarde autour en tournant son téléphone et se déplace au joystick (avancer, reculer, pas de côté), sans traverser les murs. Les autres le voient en avatar.</li>
           <li><b>Objets et missions.</b> Munitions, trousses de soin, boucliers et cristaux d'XP tombent des zombies ou apparaissent au sol : marche dessus, ou vise-les à moins de 12 m et touche « Ramasser ». Une mission (par exemple « Tue 10 zombies ») s'affiche en haut et rapporte un bonus d'XP.</li>
           <li><b>Histoire.</b> Un virus s'est répandu au Maroc. Des missions secrètes, cachées dans le mode zombies, débloquent les chapitres de l'histoire. Ils restent lisibles depuis l'accueil (« Histoire »).</li>
@@ -437,12 +438,6 @@
       <div id="story-body"></div>
       <button id="story-close" class="btn primary">Continuer</button>
     </div>
-  </div>
-
-  <!-- Demande de tourner le téléphone -->
-  <div id="rotate-hint">
-    <div class="phone-icon"></div>
-    <p>Tourne ton téléphone à l'horizontale</p>
   </div>
 
   <script src="vendor/peerjs.min.js"></script>

@@ -99,7 +99,9 @@ export function createWeaponView(canvas) {
     st.w = w; st.h = h;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(w, h, false);
-    camera.aspect = w / h; camera.updateProjectionMatrix();
+    // À la verticale : champ plus large et arme ramenée vers le centre, sinon elle sort de l'écran.
+    camera.aspect = w / h; camera.fov = w < h ? 80 : 50; camera.updateProjectionMatrix();
+    st.side = w < h ? 0.45 : 1;
   }
 
   function ejectShell() {
@@ -171,7 +173,7 @@ export function createWeaponView(canvas) {
       st.sway += dt;
       const breath = (1 - a * 0.7);
       rig.position.set(
-        lerp(RS.x, AM.x) + Math.sin(st.sway * 1.1) * 0.003 * breath - tilt * 0.04,
+        lerp(RS.x * (st.side ?? 1), AM.x) + Math.sin(st.sway * 1.1) * 0.003 * breath - tilt * 0.04,
         lerp(RS.y, AM.y) + Math.sin(st.sway * 2.2) * 0.002 * breath + tilt * 0.015 - st.swap * 0.3 + st.kick * 0.004,
         lerp(RS.z, AM.z) + st.kick * 0.03,
       );

@@ -313,10 +313,11 @@ export function randomWalkable(a, rng = Math.random, filter = null, tries = 80) 
  * Point d'apparition d'un zombie : dans la zone, assez loin des joueurs, de préférence caché
  * derrière un obstacle (ou hors de la pièce de vue), sinon le plus loin possible.
  */
-export function spawnPoint(a, players, rng = Math.random) {
+// front { x, y, h, arc } : préfère un point visible devant ce joueur (cap h, demi-angle arc, degrés).
+export function spawnPoint(a, players, rng = Math.random, front = null) {
   const minD = Math.min(6, Math.max(1.5, a.size * 0.3)), maxD = Math.max(minD + 2, Math.min(30, a.size));
   let best = null, bs = -Infinity;
-  for (let t = 0; t < 60; t++) {
+  for (let t = 0; t < (front ? 200 : 60); t++) {
     const c = randomWalkable(a, rng, null, 20);
     if (!c) continue;
     let dmin = Infinity, hidden = true;
@@ -327,7 +328,13 @@ export function spawnPoint(a, players, rng = Math.random) {
     }
     if (!players.length) dmin = maxD;
     if (dmin < minD) continue;
-    const score = (hidden ? 100 : 0) + Math.min(dmin, maxD) - Math.max(0, dmin - maxD) * 2 + rng();
+    let bonus = hidden ? 100 : 0;
+    if (front) {
+      const rel = Math.abs(((Math.atan2(c.x - front.x, c.y - front.y) * 180 / Math.PI - front.h + 900) % 360) - 180);
+      // Rien de libre dans l'arc : au plus près de la direction regardée.
+      bonus = (rel <= front.arc ? 300 : 200 * (1 - rel / 180)) + (hidden ? 0 : 100);
+    }
+    const score = bonus + Math.min(dmin, maxD) - Math.max(0, dmin - maxD) * 2 + rng();
     if (score > bs) { bs = score; best = c; }
   }
   return best || randomWalkable(a, rng) || nearestWalkable(a, 0, 0);

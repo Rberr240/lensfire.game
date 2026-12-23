@@ -335,12 +335,6 @@ body.dead #hud-right, body.dead #hud-left, body.dead #tap-hint { display: none; 
 #countdown small { font-size: .9rem; font-weight: 800; letter-spacing: .3em; text-transform: uppercase; }
 #countdown b { font-size: 7rem; line-height: 1; font-weight: 900; font-style: italic; color: #fff; }
 
-/* Rotation */
-#rotate-hint { display: none; position: fixed; inset: 0; z-index: 50; background: rgba(5, 6, 9, .95); flex-direction: column; align-items: center; justify-content: center; gap: 20px; font-weight: 700; text-align: center; padding: 20px; }
-.phone-icon { width: 50px; height: 90px; border: 3px solid #fff; border-radius: 10px; animation: rot 1.8s ease-in-out infinite; }
-@keyframes rot { 0%, 20% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
-@media (orientation: portrait) { body.in-game #rotate-hint { display: flex; } }
-
 @media (max-height: 380px) {
   .hud-btn { width: 46px; height: 46px; }
   .hud-btn.big { width: 56px; height: 56px; }
@@ -716,3 +710,30 @@ input:focus, select:focus { border-color: var(--sand); }
 .joy i { width: 44px; height: 44px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #c6ff7a, var(--toxic) 60%, #4f9a2a); box-shadow: 0 0 18px rgba(155, 225, 93, .5); pointer-events: none; transition: transform .05s; }
 
 body.remote #tap-hint { bottom: auto; top: 58%; }
+
+/* ================= Partie à la verticale ================= */
+@media (orientation: portrait) {
+  /* Haut : score pleine largeur, puis radar à gauche et messages à droite. */
+  #btn-quit { left: calc(10px + var(--safe-l)); }
+  #hud-top { left: calc(54px + var(--safe-l)); right: calc(10px + var(--safe-r)); transform: none; justify-content: space-between; }
+  .stat { padding: 7px 8px; gap: 4px; font-size: .58rem; letter-spacing: .02em; }
+  .stat.wide { flex: 1; justify-content: center; font-size: .74rem; }
+  #minimap { top: calc(56px + var(--safe-t)); left: calc(54px + var(--safe-l)); width: 96px; height: 96px; }
+  #objective { top: calc(58px + var(--safe-t)); left: auto; right: calc(10px + var(--safe-r)); transform: none; max-width: calc(100vw - 172px); white-space: normal; border-radius: 14px; font-size: .74rem; }
+  #killfeed { top: calc(108px + var(--safe-t)); }
+  #toast { top: calc(170px + var(--safe-t)); width: max-content; max-width: 88vw; }
+  #chat-feed { top: calc(214px + var(--safe-t)); width: 60vw; }
+  #chat-box { width: calc(100vw - 20px); }
+  /* Bas : vie et objets à gauche, tir à droite, sans chevauchement. */
+  #hud-left { width: calc(100vw - 218px); min-width: 120px; }
+  .chips { flex-direction: column; align-items: flex-start; }
+  #btn-heal, #btn-base { white-space: nowrap; }
+  #tap-hint { top: 62%; bottom: auto; white-space: normal; width: 80vw; text-align: center; }
+  .joy { left: calc(14px + var(--safe-l)); bottom: calc(222px + var(--safe-b)); }
+  #progress { width: 60%; }
+  #dead-overlay h1 { font-size: 2.4rem; }
+  #scope { background:
+    linear-gradient(rgba(0, 0, 0, .85), rgba(0, 0, 0, .85)) center / 1.5px 100% no-repeat,
+    linear-gradient(rgba(0, 0, 0, .85), rgba(0, 0, 0, .85)) center / 100% 1.5px no-repeat,
+    radial-gradient(circle at center, transparent 0, transparent 46vw, rgba(0, 0, 0, .6) 46.5vw, #000 47.5vw); }
+}

@@ -1,7 +1,7 @@
 // Logique de partie, exécutée uniquement sur le téléphone de l'hôte.
 // L'hôte fait autorité : PV, bouclier, éliminations, zone et classement.
 
-import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, DIFFICULTY, STORY, REMOTE_SPEED } from './config.js';
+import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ, ZOMBIE, SOLO, ITEMS, MISSIONS, BASE, DIFFICULTY, STORY, REMOTE_SPEED } from './config.js';
 import { decodeArena, encodeArena, spawnPoint, findPath, nearestWalkable, randomWalkable, maxAliveFor, walkable } from './arena.js';
 
 export function distanceM(a, b) {
@@ -153,6 +153,10 @@ export class HostGame {
         break;
       case 'pos':
         if (Number.isFinite(m.lat) && Number.isFinite(m.lon)) this.pos[id] = { lat: m.lat, lon: m.lon };
+        break;
+      case 'look':
+        // Cap du joueur sur place : les premiers zombies d'une partie solo arrivent devant lui.
+        if (Number.isFinite(m.h)) this.heads[id] = ((m.h % 360) + 360) % 360;
         break;
       case 'team':
         if (this.s.phase === 'lobby') { p.team = m.team === 1 ? 1 : 0; this.push(); }
@@ -539,6 +543,9 @@ export class HostGame {
   // ---------- Mode zombies (coopération) ----------
   diff() { return DIFFICULTY[this.s.settings.diff] || DIFFICULTY.normal; }
 
+  // Un seul joueur dans la partie : réglages SOLO.
+  solo() { return Object.values(this.s.players).filter((p) => !p.gone).length === 1; }
+
   // Position d'un joueur en mètres autour de l'ancre (0,0 sans GPS).
   local(id) {
     const s = this.s, a = this.arena;
@@ -642,11 +649,13 @@ export class HostGame {
     const s = this.s;
     const alive = Object.keys(s.players).filter((id) => s.players[id].alive);
     if (!alive.length) return;
-    const near = this.local(alive[Math.floor(Math.random() * alive.length)]);
-    const ang = Math.random() * Math.PI * 2;
-    const r = ZOMBIE.spawnMin + Math.random() * (ZOMBIE.spawnMax - ZOMBIE.spawnMin);
+    const nearId = alive[Math.floor(Math.random() * alive.length)], near = this.local(nearId);
+    const solo = this.solo(), arc = solo ? SOLO.front[s.wave - 1] : undefined, h = this.heads[nearId] ?? 0;
+    const { spawnMin, spawnMax } = solo ? SOLO : ZOMBIE;
+    const ang = arc ? (h + (Math.random() * 2 - 1) * arc) * Math.PI / 180 : Math.random() * Math.PI * 2;
+    const r = spawnMin + Math.random() * (spawnMax - spawnMin);
     // Sur la carte du lieu : dans la zone, loin des joueurs, caché derrière un obstacle si possible.
-    const at = this.arena ? spawnPoint(this.arena, alive.map((id) => this.local(id))) : { x: near.x + Math.cos(ang) * r, y: near.y + Math.sin(ang) * r };
+    const at = this.arena ? spawnPoint(this.arena, alive.map((id) => this.local(id)), Math.random, arc ? { ...near, h, arc } : null) : { x: near.x + Math.sin(ang) * r, y: near.y + Math.cos(ang) * r };
     const w = s.wave;
     const roll = Math.random();
     const kind = w >= 5 && roll < 0.15 ? 'brute' : w >= 3 && roll < 0.4 ? 'runner' : 'walker';
@@ -667,7 +676,8 @@ export class HostGame {
     const living = s.zombies.filter((z) => !z.dead);
     if (this.waveLeft <= 0 && !living.length && now >= this.nextWave) {
       s.wave++;
-      this.waveLeft = Math.max(1, Math.round((ZOMBIE.firstWave + ZOMBIE.perWave * (s.wave - 1)) * this.diff().count));
+      const { firstWave, perWave } = this.solo() ? SOLO : ZOMBIE;
+      this.waveLeft = Math.max(1, Math.round((firstWave + perWave * (s.wave - 1)) * this.diff().count));
       this.nextSpawn = now;
       this.ev({ e: 'wave', n: s.wave, count: this.waveLeft });
       if (s.wave === STORY.secretWave) {
@@ -708,11 +718,13 @@ export class HostGame {
         z.x += (z.vx / sp) * step; z.y += (z.vy / sp) * step;
         z.state = 'walk';
       } else {
+        // Le premier coup part après un court élan : le joueur a le temps de réagir.
+        if (z.state !== 'attack') z.lastAtk = Math.max(z.lastAtk, now - ZOMBIE.attackEvery + ZOMBIE.windup);
         z.vx = 0; z.vy = 0; z.state = 'attack';
         if (now - z.lastAtk >= ZOMBIE.attackEvery) {
           z.lastAtk = now;
           this.ev({ e: 'zattack', zid: z.id, victim: best.id });
-          this.damage(best.id, Math.max(1, Math.round(def.dmg * this.diff().dmg)), null, 'zombie', false);
+          this.damage(best.id, Math.max(1, Math.round(def.dmg * this.diff().dmg * (this.solo() ? SOLO.dmg : 1))), null, 'zombie', false);
           if (s.phase !== 'playing') return;
         }
       }

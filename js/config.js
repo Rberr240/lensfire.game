@@ -1,6 +1,6 @@
 // Réglages du jeu. Tout ce qui touche à l'équilibrage se trouve ici.
 
-export const VERSION = '1.7.0';
+export const VERSION = '1.7.1';
 
 // Joueur à distance (il joue dans la carte de l'hôte avec un joystick) : vitesse de marche, m/s.
 export const REMOTE_SPEED = 1.6;
@@ -113,6 +113,7 @@ export const ZOMBIE = {
   spawnMax: 30,
   attackRange: 2.5,      // m : distance d'attaque
   attackEvery: 1400,     // ms entre deux coups
+  windup: 800,           // ms entre l'arrivée au contact et le premier coup
   respawn: 15000,        // ms avant de revenir en jeu
   corpseMs: 2200,        // durée de l'animation de mort
   kinds: {
@@ -122,6 +123,18 @@ export const ZOMBIE = {
   },
   hpPerWave: 6,          // PV ajoutés à chaque vague
   headXp: 5,             // bonus d'XP pour un tir à la tête mortel
+};
+
+// Joueur seul contre les zombies (solo, ou dernier joueur de la partie) : départ plus doux.
+// front : demi-angle d'apparition devant le joueur, vague par vague (degrés) ;
+// ensuite les zombies viennent de partout.
+export const SOLO = {
+  firstWave: 2,          // zombies de la vague 1, +1 par vague
+  perWave: 1,
+  spawnMin: 18,          // m
+  spawnMax: 26,
+  front: [12, 45, 100],
+  dmg: 0.5,              // multiplicateur des dégâts reçus
 };
 
 // Objets au sol.
