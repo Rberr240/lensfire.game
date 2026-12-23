@@ -790,3 +790,20 @@ body.lowq * { backdrop-filter: none !important; -webkit-backdrop-filter: none !i
 .check { display: flex; gap: 12px; align-items: center; min-height: 44px; cursor: pointer; }
 .check input { appearance: auto; -webkit-appearance: auto; padding: 0; width: 24px; height: 24px; min-height: 0; accent-color: var(--toxic); flex: 0 0 auto; }
 @media (orientation: landscape) and (max-height: 460px) { .map-card { height: 62px; } .map-card b { bottom: 27px; } .map-card small { bottom: 9px; } .home-card .divider { margin: 0; } }
+
+/* Langues ; darija et arabe : de droite à gauche dans les écrans, HUD inchangé */
+.lang-row { display: flex; gap: 6px; justify-content: center; }
+.lang-row button { min-height: 40px; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--line); background: none; color: var(--muted); font: 600 .85rem/1 system-ui, sans-serif; cursor: pointer; }
+.lang-row button[aria-pressed="true"] { color: #0b1406; background: var(--toxic); border-color: transparent; }
+#set-lang { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; }
+@media (orientation: landscape) and (min-width: 600px) { .shell.home { grid-template-areas: "brand card" "links card" "lang card" "credit card"; } .lang-row { grid-area: lang; justify-content: flex-start; } }
+html[data-rtl] * { letter-spacing: 0 !important; }
+html[data-rtl] :is(.screen, .tuto, #story-overlay) { direction: rtl; }
+html[data-rtl] :is(.map-card, .remote-row, .steps, .story-list button) { text-align: right; }
+html[data-rtl] .map-card::after { transform: scaleX(-1); }
+html[data-rtl] :is(.map-card b, .map-card small) { left: auto; right: 16px; }
+html[data-rtl] .steps li:not(.tr) { display: none; }
+html[data-rtl] :is(#toast, #tap-hint, #hud-top, #objective, #mission) { unicode-bidi: plaintext; }
+html[data-rtl] #in-code, html[data-rtl] #room-code { direction: ltr; }
+html[data-rtl] .shell.home .brand h1.logo { line-height: 1.25; }
+html[data-rtl] h2, html[data-rtl] .btn.big { line-height: 1.3; }

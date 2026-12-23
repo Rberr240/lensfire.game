@@ -13,6 +13,7 @@ import { createWeaponView } from './weapon3d.js';
 import { story, INTRO, CHAPTERS, storyHtml } from './story.js';
 import { playCinematic } from './cinematic.js';
 import { gameScore, mergeScores, encodeScore, decodeScore } from './scores.js';
+import { applyLang, detectLang, getLang, t as tr } from './i18n.js';
 import { createPerf } from './perf.js';
 import { playTutorial } from './tutorial.js';
 import { MAPS, mapArena, builtinMap } from './maps.js';
@@ -421,6 +422,14 @@ const perf = createPerf({
 function applyQuality() { zombieView?.setLow(perf.low); weaponView?.setLow?.(perf.low); document.body.classList.toggle('lowq', perf.low); }
 applyQuality();
 
+// ---------- Langue ----------
+function chooseLang(l) {
+  applyLang(l); store.set('lang', getLang()); $('set-lang').value = getLang();
+  document.querySelectorAll('.lang-row button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.l === getLang()));
+}
+document.querySelectorAll('.lang-row button').forEach((b) => { b.onclick = () => chooseLang(b.dataset.l); });
+$('set-lang').onchange = (e) => chooseLang(e.target.value);
+
 // ---------- Tutoriel du premier lancement ----------
 async function maybeTutorial(force = false) {
   if (!force && (store.get('tuto', false) || params.has('demo'))) return;
@@ -466,7 +475,7 @@ function renderScores() {
 $('btn-scores').onclick = () => { renderScores(); show('scores'); };
 async function sendDefi(e) {
   const code = e && encodeScore(e); if (!code) return;
-  const url = `${location.origin}${location.pathname}?defi=${code}`, text = `J'ai fait ${e.s} points (vague ${e.w}) dans Jour Zéro. Fais mieux !`;
+  const url = `${location.origin}${location.pathname}?defi=${code}`, text = tr(`J'ai fait ${e.s} points (vague ${e.w}) dans Jour Zéro. Fais mieux !`);
   try { if (navigator.share) await navigator.share({ title: 'Jour Zéro', text, url }); else { await navigator.clipboard.writeText(`${text} ${url}`); toastHome('Lien copié : envoie-le à ton ami.'); } } catch { /* partage annulé */ }
 }
 function toastHome(text) { const b = $('btn-defi'), t = b.textContent; b.textContent = text; setTimeout(() => { b.textContent = t; }, 2500); }
@@ -523,6 +532,10 @@ const TESTS = [
   { k: 'walls', t: 'Zombies et murs', d: 'Les zombies contournent le canapé au lieu de le traverser ? Un zombie derrière un mur est caché ? Tirer sur un mur fait des étincelles et ne tue pas le zombie derrière ?' },
   { k: 'portrait', t: 'Jouer à la verticale', d: 'Rotation du téléphone verrouillée : tout est lisible, rien ne se chevauche, et les zombies restent bien placés dans l\'image ?' },
   { k: 'solo', t: 'Zombies solo, chacun 2 min', d: 'La partie démarre sans rien scanner ? Les 2 premiers zombies arrivent devant toi ? Les flèches t\'aident à trouver les autres ? Les zombies restent à peu près à leur place quand tu tournes sur toi ? Ils marchent vers toi ? Le bouton FEU les touche ?' },
+  { k: 'medina', t: 'Ruelle de médina, 5 min', d: 'Accueil → « Ruelle de médina ». Le décor est beau, fluide ? Joystick et regard au doigt faciles ? On se repère ? Les zombies ne passent pas à travers les murs ? Dis si on garde ce style pour les deux autres cartes.' },
+  { k: 'boss', t: 'Colosse à la vague 5', d: 'Trop facile, trop dur ? Sa barre de vie est lisible ?' },
+  { k: 'install', t: 'Installation et fluidité', d: 'Réglages → installe le jeu, relance-le depuis l\'icône. Active les FPS : combien dans la rue, combien dans la médina ?' },
+  { k: 'lang', t: 'Langues', d: 'En bas de l\'accueil : الدارجة puis العربية. Note les phrases qui sonnent mal.' },
   { k: 'coop', t: 'Zombies en coopération à 2–4', d: 'Créer une partie, mode « Zombies · coopération ». Tout le monde voit les zombies au même endroit (montrez-vous un zombie du doigt) ?' },
   { k: 'kill', t: 'Tuer des zombies, gagner de l\'XP', d: 'Tête ×2, barre d\'XP qui avance, mission « Tue 10 zombies » qui progresse, niveau gagné.' },
   { k: 'item', t: 'Ramasser un objet en marchant', d: 'Marche jusqu\'au faisceau lumineux : ramassé à moins de 5 m ? Sinon, le bouton « Ramasser » en le visant.' },
@@ -1924,7 +1937,7 @@ function drawZombieHud(W, H, zoom) {
       octx.beginPath(); octx.moveTo(0, -15); octx.lineTo(13, 9); octx.lineTo(0, 3); octx.lineTo(-13, 9); octx.closePath(); octx.fill(); octx.stroke();
       octx.restore();
       octx.font = '800 13px system-ui, sans-serif'; octx.textAlign = right ? 'right' : 'left'; octx.textBaseline = 'middle';
-      const label = `${Math.round(z.d)} m${z.behind ? ' · derrière' : ''}`, x = right ? -24 : 24;
+      const label = `${Math.round(z.d)} m${z.behind ? ` · ${tr('derrière')}` : ''}`, x = right ? -24 : 24;
       octx.lineWidth = 3; octx.strokeStyle = 'rgba(0,0,0,.8)'; octx.strokeText(label, x, 0);
       octx.fillStyle = '#fff'; octx.fillText(label, x, 0);
       octx.restore();
@@ -2063,5 +2076,7 @@ if (params.get('demo') === 'splat') {
     setPos: (p) => { myPos = p; },
   }));
 }
+
+chooseLang(store.get('lang', null) || detectLang(navigator.languages || []));
 
 console.info(`Lensfire v${VERSION}`);
