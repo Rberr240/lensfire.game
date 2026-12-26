@@ -1,10 +1,14 @@
-// Déplacement de foule des zombies avec Recast/Detour (essai, activé par ?nav=recast sur l'hôte).
+// Déplacement de foule des zombies avec Recast/Detour (sur l'hôte ; ?nav=astar pour comparer).
 // La surface de marche vient de la grille de js/arena.js : mêmes zones libres que le calcul A* habituel.
 // Chargé à la demande (WebAssembly) ; sans lui, HostGame garde son calcul A*.
-import { nearestWalkable } from './arena.js';
+import { nearestWalkable, findPath } from './arena.js';
 
 const SUB = 0.05;       // s : pas de simulation de la foule
 const RADIUS = 0.35;    // m : rayon d'un zombie de taille normale
+// Virages anticipés, écart entre voisins, chemins optimisés. Sans l'évitement dynamique (2) :
+// il figeait les zombies lents le long des murs. Les corps se repoussent quand même.
+const SEP = 0.35;       // séparation, en part de la vitesse : plus forte, elle repousse sans fin un zombie lent.
+const FLAGS = 1 | 4 | 8 | 16;
 
 // Grille → triangles : une bande par suite de cases libres, un peu rétrécie pour ne pas déborder.
 export function gridTriangles(a) {
@@ -31,7 +35,7 @@ function load() {
 }
 
 // { want, hold, step, destroy } pour HostGame, ou une erreur si la bibliothèque ou la carte ne convient pas.
-export async function createCrowdNav(arena, { maxAgents = 32, scaleOf = () => 1 } = {}) {
+export async function createCrowdNav(arena, { maxAgents = 32, scaleOf = () => 1, agent: extra = {} } = {}) {
   const { core, gen } = await load();
   const { pos, idx } = gridTriangles(arena), c = arena.cell;
   const xs = [arena.ox, arena.ox + arena.w * c], ys = [arena.oy, arena.oy + arena.h * c];
@@ -49,12 +53,26 @@ export async function createCrowdNav(arena, { maxAgents = 32, scaleOf = () => 1 
     if (!e) {
       const p = nearestWalkable(arena, z.x, z.y);
       const agent = crowd.addAgent({ x: p.x, y: 0, z: -p.y }, {
-        radius: RADIUS * scaleOf(z.kind), height: 1.8, maxSpeed: sp, maxAcceleration: 6, collisionQueryRange: 3, pathOptimizationRange: 8, separationWeight: 1.5, obstacleAvoidanceType: 1,
+        radius: RADIUS * scaleOf(z.kind), height: 1.8, maxSpeed: sp, maxAcceleration: 6, collisionQueryRange: 1.6, pathOptimizationRange: 8, separationWeight: SEP * sp, updateFlags: FLAGS, ...extra,
       });
-      e = { agent, goal: null, sp }; agents.set(z.id, e);
+      e = { agent, goal: null, sp, x: p.x, y: p.y, still: 0 }; agents.set(z.id, e);
     }
-    if (e.sp !== sp) { e.sp = sp; e.agent.maxSpeed = sp; }
+    if (e.sp !== sp) { e.sp = sp; e.agent.maxSpeed = sp; e.agent.separationWeight = SEP * sp; }
     return e;
+  }
+  // Filet de sécurité : Detour bloque parfois un zombie pile sur l'angle d'un mur. S'il n'avance plus
+  // sans personne à côté, on l'avance de 40 cm sur le chemin A* et il repart.
+  function unstick(z, e, dt) {
+    if (!e.goal || Math.hypot(z.x - e.x, z.y - e.y) > 0.15) { e.x = z.x; e.y = z.y; e.still = 0; return; }
+    e.still += dt;
+    if (e.still < 1.5 || Math.hypot(z.x - e.goal.x, z.y - e.goal.y) < 1) return;
+    e.still = 0;
+    for (const o of agents.values()) if (o !== e) { const q = o.agent.position(); if (Math.hypot(q.x - z.x, -q.z - z.y) < 1.2) return; }
+    const next = findPath(arena, z, e.goal).find((q) => Math.hypot(q.x - z.x, q.y - z.y) > 0.05);
+    if (!next) return;
+    const d = Math.hypot(next.x - z.x, next.y - z.y), k = Math.min(1, 0.4 / d);
+    z.x += (next.x - z.x) * k; z.y += (next.y - z.y) * k;
+    e.agent.teleport({ x: z.x, y: 0, z: -z.y }); e.goal = null; // la cible est redemandée au pas suivant
   }
   return {
     // Le zombie marche vers goal à la vitesse sp (m/s).
@@ -77,6 +95,7 @@ export async function createCrowdNav(arena, { maxAgents = 32, scaleOf = () => 1 
         const p = e.agent.position(), v = e.agent.velocity();
         z.x = p.x; z.y = -p.z;
         if (z.state === 'walk') { z.vx = v.x; z.vy = -v.z; }
+        unstick(z, e, dt);
       }
     },
     destroy() { crowd.destroy(); res.navMesh.destroy(); agents.clear(); },

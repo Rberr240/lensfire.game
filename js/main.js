@@ -865,10 +865,10 @@ function ensureZombieView() {
 }
 
 // ---------- Carte du lieu (analysée par l'hôte, reçue par tous) ----------
-// Essai ?nav=recast : foule Recast/Detour côté hôte (js/nav.js). En cas d'échec, l'hôte garde son calcul A*.
+// Foule Recast/Detour côté hôte (js/nav.js), sauf avec ?nav=astar. En cas d'échec, l'hôte garde son calcul A*.
 async function syncCrowd() {
   const g = session?.isHost ? session.game : null, a = g?.arena;
-  if (params.get('nav') !== 'recast' || !g) return;
+  if (params.get('nav') === 'astar' || !g) return;
   g.setCrowd(null);
   if (!a) return;
   try {

@@ -71,3 +71,24 @@ test('partie : les zombies de l\'hôte arrivent, meurent, et l\'hôte revient à
     assert.equal(g.s.zombies[0].state, 'attack', 'arrivé avec A*');
   } finally { Date.now = real; g.destroy(); }
 });
+
+test('médina : 12 zombies lents rejoignent le joueur, aucun ne se fige contre un mur', async () => {
+  const jam = async (agent) => {
+    const a = mapArena('medina'), rng = seeded(5); let far = 0;
+    for (let k = 0; k < 15; k++) {
+      const nav = await createCrowdNav(a, { agent }), me = randomWalkable(a, rng), zs = [];
+      while (zs.length < 12) {
+        const p = randomWalkable(a, rng);
+        if (Math.hypot(p.x - me.x, p.y - me.y) > 12 && zs.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > 0.8)) zs.push(zombie(zs.length, p, zs.length < 2 ? 'brute' : 'walker'));
+      }
+      for (let t = 0; t < 120; t += 0.25) {
+        for (const z of zs) if (Math.hypot(z.x - me.x, z.y - me.y) > 1.5) nav.want(z, me, 0.56); else nav.hold(z);
+        nav.step(zs, 0.25);
+      }
+      far += zs.filter((z) => Math.hypot(z.x - me.x, z.y - me.y) > 5).length; nav.destroy();
+    }
+    return far;
+  };
+  assert.equal(await jam({}), 0);
+  assert.ok(await jam({ updateFlags: 31, obstacleAvoidanceType: 1, separationWeight: 1.5, collisionQueryRange: 3 }) > 0, 'le test voit bien le blocage de l\'ancien réglage');
+});
