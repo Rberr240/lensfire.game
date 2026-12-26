@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#07090d">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Lensfire : un battle royale dans la vraie vie. Ton téléphone devient ton arme, la caméra reconnaît les corps de tes amis.">
+  <title>Lensfire</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Jour Zéro">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/", "three-mesh-bvh": "./vendor/three-mesh-bvh/index.module.js", "@recast-navigation/core": "./vendor/recast/core.js", "@recast-navigation/generators": "./vendor/recast/generators.js", "@sparkjsdev/spark": "./vendor/spark/spark.module.min.js" } }</script>
+</head>
+<body>
+  <!-- Icônes -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <g id="i-swap" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/></g>
+      <g id="i-reload" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.6-5.7"/><path d="M20 4v4.5h-4.5"/></g>
+      <g id="i-aim" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></g>
+      <g id="i-heal" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"/></g>
+      <g id="i-close" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></g>
+      <g id="i-share" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 7.5 12 3.5l4 4M5 12.5v6a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-6"/></g>
+      <g id="i-scan" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><circle cx="12" cy="8.6" r="1.9"/><path d="M8.6 17v-2.2a3.4 3.4 0 0 1 6.8 0V17"/></g>
+      <g id="i-user" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></g>
+      <g id="i-book" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></g>
+      <g id="i-help" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></g>
+      <g id="i-check" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/></g>
+      <g id="i-target" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></g>
+      <g id="i-flag" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4M6 4.5c4-2 6.5 2 11 0v8.5c-4.5 2-7-2-11 0"/></g>
+      <g id="i-hill" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 19.5 9 9l3.5 5 2.5-3.5 6.5 9z"/><path d="M9 9V3.5l3.5 1.5L9 6.5"/></g>
+      <g id="i-arrow" fill="currentColor"><path d="M12 2.5 19 20l-7-4-7 4z"/></g>
+      <g id="i-pin" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></g>
+      <g id="i-radar" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 12 18.4 5.6"/><path d="M19.5 12A7.5 7.5 0 1 1 12 4.5"/><path d="M15.5 12A3.5 3.5 0 1 1 12 8.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></g>
+      <g id="i-fire" fill="currentColor"><path d="M12 2.5c.8 3.2 4.8 5.6 4.8 10.2a4.8 4.8 0 0 1-9.6 0c0-2 .9-3.4 1.9-4.6.2 1.6 1 2.6 2 3 0-3.4.1-5.8.9-8.6z"/></g>
+      <g id="i-home" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></g>
+      <g id="i-hand" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10.5v-6a1.5 1.5 0 0 1 3 0V11M14 6.5a1.5 1.5 0 0 1 3 0V13M17 9.5a1.5 1.5 0 0 1 3 0v4.5a7 7 0 0 1-7 7h-1a6 6 0 0 1-4.6-2.2L4 14.5a1.6 1.6 0 0 1 2.4-2L8 14"/></g>
+      <g id="i-skull" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3a7.5 7.5 0 0 0-4.5 13.5V20h9v-3.5A7.5 7.5 0 0 0 12 3z"/><circle cx="9.2" cy="11" r="1.6" fill="currentColor"/><circle cx="14.8" cy="11" r="1.6" fill="currentColor"/><path d="M10.5 20v-2.5M13.5 20v-2.5"/></g>
+      <g id="i-chat" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5.5h16v10H10l-4.5 3.5v-3.5H4z"/></g>
+      <g id="i-mic" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></g>
+      <g id="i-mic-off" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M4 4l16 16"/></g>
+      <g id="i-trophy" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5.5H3.8a3.5 3.5 0 0 0 3.5 4M17 5.5h3.2a3.5 3.5 0 0 1-3.5 4M12 14v3.5M8 20.5h8M9.5 17.5h5"/></g>
+      <g id="i-gear" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></g>
+      <g id="i-compass" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></g>
+    </defs>
+  </svg>
+
+  <!-- Vue de jeu : caméra + arme 3D + HUD -->
+  <div id="stage" class="hidden">
+    <div id="view">
+      <canvas id="demo-bg" class="hidden"></canvas>
+      <video id="video" playsinline muted autoplay></video>
+      <canvas id="zombie-canvas"></canvas>
+      <canvas id="overlay"></canvas>
+    </div>
+    <div id="scope" class="hidden"></div>
+    <div id="vignette"></div>
+    <div id="grain"></div>
+    <div id="damage-flash"></div>
+    <canvas id="weapon-canvas"></canvas>
+
+    <div id="crosshair"><span></span><span></span><span></span><span></span><i></i></div>
+    <div id="hitmarker"><span></span><span></span><span></span><span></span></div>
+    <div id="target-label"></div>
+    <div id="floaters"></div>
+
+    <div id="hud">
+      <button id="btn-quit" class="hud-btn" aria-label="Quitter"><svg viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+      <canvas id="minimap" aria-label="Radar"></canvas>
+      <ul id="team"></ul>
+      <button id="btn-chat" class="hud-btn small" aria-label="Chat"><svg viewBox="0 0 24 24"><use href="#i-chat"/></svg></button>
+      <button id="btn-mic" class="hud-btn small hidden" aria-label="Micro"><svg viewBox="0 0 24 24"><use id="mic-icon" href="#i-mic-off"/></svg></button>
+      <button id="btn-ctl" class="hud-btn small" aria-label="Commandes"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg></button>
+      <div id="chat-feed"></div>
+      <div id="chat-box" class="hidden">
+        <form id="game-chat-form" class="chat-form"><input id="game-chat-in" maxlength="140" placeholder="Message aux joueurs…" autocomplete="off" enterkeyhint="send"><button class="btn primary" type="submit">Envoyer</button><button id="btn-chat-close" class="btn" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><use href="#i-close"/></svg></button></form>
+        <div id="quick-chat" class="quick-chat"></div>
+      </div>
+
+      <div id="hud-top">
+        <div class="stat"><b id="alive-count">0</b><span id="alive-label">en vie</span></div>
+        <div class="stat wide" id="zone-info">--:--</div>
+        <div class="stat"><b id="kill-count">0</b><span id="kill-label">kills</span></div>
+      </div>
+      <div id="objective" class="hidden"><svg id="obj-arrow" viewBox="0 0 24 24"><use href="#i-arrow"/></svg><svg id="obj-icon" viewBox="0 0 24 24"><use href="#i-flag"/></svg><span id="obj-text"></span></div>
+      <div id="obj-alert" class="hidden"></div>
+      <div id="killfeed"></div>
+      <div id="toast"></div>
+
+      <div id="hud-left">
+        <div id="player-tag"></div>
+        <div id="xp-row" class="hidden"><b id="xp-level">Niv. 1</b><div class="bar xp"><div id="xp-fill"></div></div><span id="xp-text">0 XP</span></div>
+        <div class="vitals">
+          <div class="bar shield"><div id="shield-fill"></div></div>
+          <div class="bar hp"><div id="hp-fill"></div></div>
+          <div class="vitals-num"><b id="hp-text">100</b><span id="shield-text">+50</span></div>
+        </div>
+        <div class="chips">
+          <button id="btn-heal" class="chip-btn"><svg viewBox="0 0 24 24"><use href="#i-heal"/></svg>Soin<b id="heal-count">2</b></button>
+          <button id="btn-radar" class="chip-btn radar"><svg viewBox="0 0 24 24"><use href="#i-radar"/></svg><span id="radar-label">Radar</span><b id="radar-count">1</b></button>
+          <button id="btn-base" class="chip-btn base hidden"><svg viewBox="0 0 24 24"><use href="#i-home"/></svg><span id="base-label">Base</span></button>
+        </div>
+      </div>
+
+      <div id="hud-right">
+        <div id="hud-buttons">
+          <button id="btn-switch" class="hud-btn" aria-label="Changer d'arme"><svg viewBox="0 0 24 24"><use href="#i-swap"/></svg></button>
+          <button id="btn-reload" class="hud-btn" aria-label="Recharger"><svg viewBox="0 0 24 24"><use href="#i-reload"/></svg></button>
+          <button id="btn-aim" class="hud-btn big" aria-label="Viser"><svg viewBox="0 0 24 24"><use href="#i-aim"/></svg></button>
+        </div>
+        <button id="btn-fire" class="hud-btn fire" aria-label="Tirer"><svg viewBox="0 0 24 24"><use href="#i-fire"/></svg><span>FEU</span></button>
+        <div id="ammo-box">
+          <div id="weapon-name">Fusil</div>
+          <div id="ammo"><b id="ammo-cur">30</b><span id="ammo-res">90</span></div>
+        </div>
+      </div>
+
+      <div id="progress" class="hidden"><div id="progress-fill"></div><span id="progress-text"></span></div>
+      <button id="btn-pick" class="hidden"><svg viewBox="0 0 24 24"><use href="#i-hand"/></svg><span id="pick-text">Ramasser</span></button>
+      <div id="tap-hint">Bouton FEU ou touche l'écran pour tirer</div>
+    </div>
+
+    <div id="dead-overlay" class="hidden">
+      <h1>Éliminé</h1>
+      <p id="dead-by"></p>
+      <p class="muted" id="dead-note">Tu peux regarder la suite de la partie.</p>
+    </div>
+    <div id="fps" class="hidden"></div>
+    <div id="boss" class="hidden"><b>Colosse</b><div><i id="boss-fill"></i></div></div>
+    <div id="joy" class="joy hidden" aria-label="Joystick : avancer, reculer, pas de côté"><i></i></div>
+    <div id="ctl-panel" class="ctl-panel no-look hidden"><b>Commandes</b><div class="ctl"></div><button id="btn-ctl-close" class="btn primary">Fermer</button></div>
+    <div id="align-box" class="align-box hidden">
+      <b>Lieu fermé : aligne-toi sur l'hôte</b>
+      <p>Place-toi juste à droite de l'hôte, regarde dans la même direction que lui, puis touche « Aligné ».</p>
+      <div class="row"><button id="btn-align" class="btn primary">Aligné</button><button id="btn-align-skip" class="btn">Plus tard</button></div>
+    </div>
+    <div id="countdown" class="hidden"><small>Cachez-vous</small><b id="countdown-num">10</b></div>
+  </div>
+
+  <!-- Accueil -->
+  <section id="screen-home" class="screen">
+    <div class="shell home">
+      <header class="brand">
+        <svg class="logo-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <defs><radialGradient id="lm-g" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#c6ff7a"/><stop offset="1" stop-color="#4f9a2a"/></radialGradient></defs>
+          <g fill="none" stroke="url(#lm-g)" stroke-width="3" stroke-linejoin="round"><rect x="14" y="14" width="36" height="36"/><rect x="14" y="14" width="36" height="36" transform="rotate(45 32 32)"/></g>
+          <circle cx="32" cy="32" r="8.5" fill="url(#lm-g)"/>
+          <g fill="#0a0b0d"><circle cx="29" cy="30" r="2.2"/><circle cx="35.5" cy="33.5" r="1.6"/><circle cx="31" cy="36" r="1.2"/></g>
+        </svg>
+        <div class="brand-text">
+          <p class="kicker">Lensfire · Zombies AR</p>
+          <h1 class="logo">JOUR <span>ZÉRO</span></h1>
+          <p class="tagline">Le virus est dans ta rue. Ton téléphone est ton arme.</p>
+        </div>
+        <div id="home-profile" class="profile-chip" role="button" tabindex="0"></div>
+      </header>
+
+      <div class="card home-card">
+        <label class="field">
+          <span>Pseudo</span>
+          <input id="in-name" maxlength="14" autocomplete="nickname" placeholder="Ton pseudo">
+        </label>
+        <button id="btn-play" class="btn primary big toxic"><svg viewBox="0 0 24 24"><use href="#i-skull"/></svg>Jouer</button>
+        <button id="btn-create" class="btn">Salon libre · tous les modes</button>
+        <div class="divider"><span>ou rejoindre un ami</span></div>
+        <div class="join">
+          <input id="in-code" maxlength="5" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false">
+          <button id="btn-join" class="btn">Rejoindre</button>
+        </div>
+        <p id="home-error" class="error"></p>
+      </div>
+
+      <footer class="links tiles">
+        <button id="btn-profile" class="tile"><svg viewBox="0 0 24 24"><use href="#i-user"/></svg><span>Mon profil</span></button>
+        <button id="btn-story" class="tile"><svg viewBox="0 0 24 24"><use href="#i-book"/></svg><span>Histoire</span></button>
+        <button id="btn-training" class="tile"><svg viewBox="0 0 24 24"><use href="#i-target"/></svg><span>Entraînement</span></button>
+        <button id="btn-howto" class="tile"><svg viewBox="0 0 24 24"><use href="#i-help"/></svg><span>Comment jouer</span></button>
+        <button id="btn-scores" class="tile"><svg viewBox="0 0 24 24"><use href="#i-trophy"/></svg><span>Classement</span></button>
+        <button id="btn-settings" class="tile"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg><span>Réglages</span></button>
+        <button id="btn-test" class="tile"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg><span>Test dehors</span></button>
+      </footer>
+      <div class="lang-row" role="group" aria-label="Langue"><button type="button" data-l="fr" lang="fr">Français</button><button type="button" data-l="ary" lang="ary">الدارجة</button><button type="button" data-l="ar" lang="ar">العربية</button></div>
+      <p class="credit">Fork de <a href="https://github.com/MonsieurIpip/lensfire" target="_blank" rel="noopener">Lensfire</a> par MonsieurIpip · licence MIT</p>
+    </div>
+  </section>
+
+  <!-- Menu Jouer : joueurs, lieu, difficulté -->
+  <section id="screen-play" class="screen hidden">
+    <div class="shell">
+      <div class="card scroll play-card">
+        <div class="play-head"><button id="btn-play-back" class="btn icon" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><h2>Zombies</h2></div>
+        <div class="play-cols">
+          <div>
+            <span class="label">Joueurs</span>
+            <div id="play-n" class="ctl-seg" role="group" aria-label="Joueurs"><button type="button" data-v="1">Solo</button><button type="button" data-v="2">Duo</button><button type="button" data-v="3">Trio</button></div>
+            <span class="label">Difficulté</span>
+            <div id="play-diff" class="ctl-seg" role="group" aria-label="Difficulté"><button type="button" data-v="easy">Facile</button><button type="button" data-v="normal">Normal</button><button type="button" data-v="hard">Difficile</button></div>
+          </div>
+          <div>
+            <span class="label">Lieu</span>
+            <button id="btn-medina" type="button" class="map-card"><img src="assets/maps/medina/card.jpg" alt="" width="640" height="250"><b>La médina</b><small>Sans caméra ni scan · joystick</small></button>
+            <div class="place-row">
+              <button id="btn-zombie-solo" type="button" class="place"><b>Autour de moi</b><small>Avec la caméra</small></button>
+              <button id="btn-solo-map" type="button" class="place"><b>Mon lieu</b><small>Scan ou carte enregistrée</small></button>
+            </div>
+          </div>
+        </div>
+        <p id="play-note" class="note"></p>
+        <p id="play-error" class="error"></p>
+        <button id="btn-go" class="btn primary big toxic">Commencer</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Comment jouer -->
+  <section id="screen-howto" class="screen hidden">
+    <div class="shell">
+      <div class="card scroll">
+        <h2>Comment jouer</h2>
+        <ol class="steps">
+          <li><b>Une tenue par joueur.</b> Le jeu reconnaît chaque joueur à sa tenue, haut et bas. Plus vos hauts sont de couleurs différentes, mieux c'est.</li>
+          <li class="tr"><b>Un lien pour tous.</b> Un joueur crée la partie et partage le lien ou le code à 5 caractères.</li>
+          <li><b>Scannez-vous.</b> Dans le salon, touche « Scanner une tenue », vise un joueur de la tête aux genoux et valide. Faites-le pour chacun.</li>
+          <li><b>Visez, touchez l'écran.</b> Téléphone à la verticale ou à l'horizontale. Un toucher tire, un appui long tire en rafale avec le fusil. Tête ×2, bras et jambes ×0,6.</li>
+          <li><b>Trois armes.</b> Fusil, sniper à lunette et pistolet. Le bouton de visée zoome et resserre le tir.</li>
+          <li><b>Survivre.</b> Bouclier, kits de soin (4 s sans tirer), ravitaillement toutes les 90 s. Chaque élimination te rend bouclier, munitions et soin.</li>
+          <li><b>Trois modes.</b> Battle royale (le dernier en vie gagne), Capture du drapeau et Roi de la colline. Dans les deux derniers, on joue en deux équipes et on réapparaît 10 s après avoir été éliminé. Les drapeaux et la colline sont des points GPS posés dans le salon.</li>
+          <li class="tr"><b>Mode zombies.</b> En coopération (ou seul avec « Jouer »), des zombies virtuels apparaissent autour de vous dans la caméra et marchent vers le joueur le plus proche. Le bouton FEU tire, la tête compte double. Chaque zombie tué donne de l'XP, gardée dans le téléphone (niveaux). Des vagues de plus en plus grosses arrivent ; survivez jusqu'à la fin du temps. Les armes se débloquent avec le niveau : pistolet, fusil (niv. 2), fusil à pompe (niv. 3), sniper (niv. 5). Tes statistiques sont dans « Mon profil ». Sans boussole, fais glisser le doigt pour tourner la vue.</li>
+          <li><b>Analyser le lieu.</b> C'est facultatif : « Jouer » démarre directement. Pour que les zombies tiennent compte des murs, celui qui lance la partie peut analyser le lieu (« Jouer » → « Mon lieu », ou dans le salon) : fermé (salon, garage) ou ouvert (rue calme, parc). Android : scan 3D de 30 à 60 s. iPhone : vise le pied de chaque coin de la pièce. Dehors : fais le tour de la zone à pied. Ceux qui rejoignent avec le code reçoivent la carte et n'ont rien à scanner ; dans un lieu fermé, ils se placent à droite de l'hôte et touchent « Aligné ». Les zombies contournent alors les meubles et les balles s'arrêtent sur les murs.</li>
+          <li><b>Cartes et joueurs à distance.</b> Chaque lieu analysé est gardé dans le téléphone comme une carte de jeu, avec un nom : « Mes cartes » permet d'y rejouer sans rescanner, et ⇪ l'envoie à un ami. Un ami qui n'est pas sur place rejoint avec le code et coche « Je joue à distance » : il voit la pièce de l'hôte en 3D par-dessus sa caméra, regarde autour en tournant son téléphone et se déplace au joystick (avancer, reculer, pas de côté), sans traverser les murs. Les autres le voient en avatar.</li>
+          <li class="tr"><b>Objets et missions.</b> Munitions, trousses de soin, boucliers et cristaux d'XP tombent des zombies ou apparaissent au sol : marche dessus, ou vise-les à moins de 12 m et touche « Ramasser ». Une mission (par exemple « Tue 10 zombies ») s'affiche en haut et rapporte un bonus d'XP.</li>
+          <li><b>Histoire.</b> Un virus s'est répandu au Maroc. Des missions secrètes, cachées dans le mode zombies, débloquent les chapitres de l'histoire. Ils restent lisibles depuis l'accueil (« Histoire »).</li>
+          <li><b>Ta base.</b> Dans le salon ou en jeu, pose ta base à l'endroit où tu es : le téléphone la garde en mémoire d'une partie à l'autre. En mode zombies, rester à moins de 12 m de ta base soigne et recharge les munitions.</li>
+          <li><b>Chat et voix.</b> Dans le salon et en jeu (bouton bulle), écris aux autres joueurs ou envoie un message rapide. « Activer ma voix » (salon) ou le bouton micro (en jeu) partage ton micro avec tout le salon ; un second appui coupe ton micro. On entend les autres même sans activer son propre micro. Utilisez des écouteurs pour éviter l'écho.</li>
+          <li><b>Radar.</b> Le bouton Radar montre les ennemis pendant 8 s sur la minimap et au-dessus de leur position dans la caméra. Une charge au départ, une de plus par élimination et à chaque ravitaillement. Les joueurs repérés sont prévenus.</li>
+          <li><b>GPS et boussole.</b> Dehors, le jeu sait où est chaque joueur et dans quelle direction tu vises. Il s'en sert pour départager deux tenues proches, et pour la zone qui rétrécit.</li>
+        </ol>
+        <p class="note">Jouez dans un endroit sûr et bien éclairé, loin des routes. Prévenez les gens autour de vous.</p>
+        <button class="btn primary back">Compris</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tableau de bord du joueur -->
+  <section id="screen-profile" class="screen hidden">
+    <div class="shell">
+      <div class="card scroll dash">
+        <div class="dash-head">
+          <div class="dash-lvl" id="dash-lvl">1</div>
+          <div class="dash-id">
+            <h2 id="dash-name">Survivant</h2>
+            <p class="note" id="dash-rank"></p>
+            <div class="dash-bar"><i id="dash-xpfill"></i></div>
+            <p class="dash-xp" id="dash-xp"></p>
+          </div>
+        </div>
+        <div class="dash-grid" id="dash-stats"></div>
+        <h3>Armes</h3>
+        <ul class="dash-weapons" id="dash-weapons"></ul>
+        <h3>Histoire</h3>
+        <ul class="dash-list" id="dash-story"></ul>
+        <h3>Base</h3>
+        <p class="note" id="dash-base"></p>
+        <button class="btn back">Retour</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Classement entre amis -->
+  <section id="screen-scores" class="screen hidden">
+    <div class="shell">
+      <div class="card scroll">
+        <h2>Classement entre amis</h2>
+        <p class="note">Les joueurs de tes parties apparaissent ici. Pour comparer à distance, envoie ton défi : ton ami ouvre le lien et vos scores se retrouvent dans son classement.</p>
+        <ol id="scores-list" class="list ranking"></ol>
+        <button id="btn-defi" class="btn primary">Défier un ami</button>
+        <button class="btn back">Retour</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Réglages -->
+  <section id="screen-settings" class="screen hidden">
+    <div class="shell">
+      <div class="card scroll">
+        <h2>Réglages</h2>
+        <label class="field"><span>Langue</span>
+          <select id="set-lang"><option value="fr">Français</option><option value="ary">الدارجة</option><option value="ar">العربية</option></select></label>
+        <div class="ctl"></div>
+        <label class="field"><span>Qualité d'image</span>
+          <select id="set-quality"><option value="auto">Automatique</option><option value="high">Haute</option><option value="low">Basse (téléphone lent)</option></select></label>
+        <label class="check"><input type="checkbox" id="set-fps"><span>Afficher les images par seconde (FPS)</span></label>
+        <button id="btn-tuto" class="btn">Revoir le tutoriel (30 s)</button>
+        <button id="btn-install" class="btn">Installer sur l'écran d'accueil</button>
+        <p id="install-note" class="note"></p>
+        <button class="btn back">Retour</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Histoire du mode zombies -->
+  <section id="screen-story" class="screen hidden">
+    <div class="shell">
+      <div class="card scroll">
+        <h2>Histoire</h2>
+        <p class="note">Un virus s'est répandu au Maroc. Les missions secrètes du mode zombies débloquent l'histoire, chapitre par chapitre, jusqu'à l'antidote.</p>
+        <ul id="story-list" class="story-list"></ul>
+        <button class="btn back">Retour</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Guide du test dehors -->
+  <section id="screen-test" class="screen hidden">
+    <div class="shell">
+      <div class="card scroll">
+        <h2>Test dehors à 2–4</h2>
+        <p class="note">Chaque joueur vérifie son téléphone, puis vous suivez la liste dans l'ordre. Cochez au fur et à mesure : c'est gardé dans le téléphone. À la fin, « Copier le rapport » et envoie-le pour corriger ce qui ne va pas.</p>
+
+        <h3>1. Mon téléphone</h3>
+        <button id="btn-diag" class="btn primary">Vérifier mon téléphone</button>
+        <ul id="diag-list" class="diag"></ul>
+
+        <h3>2. Avant de sortir</h3>
+        <ul class="steps">
+          <li>Batterie chargée (caméra + GPS + vocal consomment beaucoup), écouteurs pour le vocal.</li>
+          <li>Un grand espace dégagé (parc, terrain), loin des routes, de jour. Évitez les bâtiments hauts : ils faussent le GPS.</li>
+          <li>Même Wi-Fi ou 4G/5G : en 4G, certains téléphones peuvent ne pas se connecter entre eux (voir README).</li>
+          <li>Tout le monde ouvre le même lien de test, et touche « Open the page » si la page le demande.</li>
+        </ul>
+
+        <h3>3. Les tests</h3>
+        <ul id="test-list" class="checklist"></ul>
+        <textarea id="test-notes" rows="3" placeholder="Remarques (ce qui bug, ce qui est trop dur ou trop facile…)"></textarea>
+        <div class="row">
+          <button id="btn-report" class="btn primary">Copier le rapport</button>
+          <button id="btn-test-reset" class="btn">Tout décocher</button>
+        </div>
+        <p id="report-msg" class="note"></p>
+        <button class="btn back">Retour</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Salon -->
+  <section id="screen-lobby" class="screen hidden">
+    <div class="shell lobby">
+      <div class="card scroll">
+        <div class="lobby-head">
+          <div>
+            <span class="label">Code de la partie</span>
+            <div id="room-code" class="code">-----</div>
+          </div>
+          <button id="btn-share" class="btn primary"><svg viewBox="0 0 24 24"><use href="#i-share"/></svg><span>Partager</span></button>
+        </div>
+        <p id="share-url" class="mono"></p>
+        <p id="squad-line" class="squad-line hidden"></p>
+
+        <h3>Joueurs <span id="player-count"></span></h3>
+        <ul id="player-list" class="list"></ul>
+        <button id="btn-team" class="btn hidden">Changer d'équipe</button>
+
+        <h3>Discussion</h3>
+        <div id="lobby-chat" class="chat-log"><p class="muted">Les messages du salon s'affichent ici.</p></div>
+        <form id="lobby-chat-form" class="chat-form"><input id="lobby-chat-in" maxlength="140" placeholder="Écris aux joueurs…" autocomplete="off" enterkeyhint="send"><button class="btn" type="submit">Envoyer</button></form>
+        <div class="voice-row">
+          <button id="btn-voice" class="btn"><svg viewBox="0 0 24 24"><use href="#i-mic"/></svg><span id="btn-voice-text">Activer ma voix</span></button>
+          <button id="btn-voice-mute" class="btn hidden"><svg viewBox="0 0 24 24"><use id="voice-mute-icon" href="#i-mic-off"/></svg><span id="btn-voice-mute-text">Couper mon micro</span></button>
+        </div>
+        <p id="voice-status" class="note"></p>
+        <button id="btn-leave" class="link danger">Quitter le salon</button>
+      </div>
+
+      <div class="card scroll">
+        <h3 class="for-body">Ta tenue</h3>
+        <div class="outfit-row for-body">
+          <div id="my-color-preview" class="outfit"><i></i><i></i></div>
+          <button id="btn-scan" class="btn"><svg viewBox="0 0 24 24"><use href="#i-scan"/></svg><span>Scanner une tenue</span></button>
+        </div>
+        <span class="label">Couleur de ton haut</span>
+        <div id="color-grid" class="color-grid"></div>
+
+        <div id="obj-box" class="hidden">
+          <h3>Objectif</h3>
+          <p id="obj-desc" class="note"></p>
+          <button id="btn-point" class="btn"><svg viewBox="0 0 24 24"><use href="#i-pin"/></svg><span id="btn-point-text">Poser ici</span></button>
+          <p id="obj-status" class="note"></p>
+        </div>
+
+        <div id="arena-box" class="arena-box hidden">
+          <h3>Lieu de jeu</h3>
+          <canvas id="arena-mini" width="300" height="140" class="hidden"></canvas>
+          <p id="arena-status" class="note"></p>
+          <button id="btn-arena" class="btn primary"><svg viewBox="0 0 24 24"><use href="#i-scan"/></svg><span id="btn-arena-text">Analyser le lieu</span></button>
+          <label id="remote-row" class="remote-row hidden"><input type="checkbox" id="in-remote"><span><b>Je joue à distance</b><small>Je ne suis pas dans ce lieu : je joue dans la carte de l'hôte, caméra allumée, avec un joystick pour avancer et reculer.</small></span></label>
+        </div>
+
+        <div id="base-box">
+          <h3>Ma base</h3>
+          <p id="base-status" class="note"></p>
+          <button id="btn-set-base" class="btn"><svg viewBox="0 0 24 24"><use href="#i-home"/></svg><span id="btn-set-base-text">Poser ma base ici</span></button>
+        </div>
+
+        <div id="host-settings" class="hidden">
+          <h3>Réglages</h3>
+          <div class="settings">
+            <label class="field wide" id="field-mode"><span>Mode de jeu</span>
+              <select id="set-mode">
+                <option value="br" selected>Battle royale · chacun pour soi</option>
+                <option value="ctf">Capture du drapeau · 2 équipes</option>
+                <option value="koth">Roi de la colline · 2 équipes</option>
+                <option value="zombie">Zombies · coopération</option>
+              </select>
+            </label>
+            <label class="field hidden" id="field-diff"><span>Difficulté</span>
+              <select id="set-diff">
+                <option value="easy">Facile</option>
+                <option value="normal" selected>Normal</option>
+                <option value="hard">Difficile</option>
+              </select>
+            </label>
+            <label class="field"><span>Durée</span>
+              <select id="set-duration">
+                <option value="180">3 min</option>
+                <option value="300" selected>5 min</option>
+                <option value="600">10 min</option>
+                <option value="900">15 min</option>
+              </select>
+            </label>
+            <label class="field" id="field-zone"><span>Zone GPS</span>
+              <select id="set-zone">
+                <option value="0">Aucune</option>
+                <option value="60">60 m</option>
+                <option value="150" selected>150 m</option>
+                <option value="300">300 m</option>
+              </select>
+            </label>
+            <label class="field"><span>Pour se cacher</span>
+              <select id="set-hide">
+                <option value="10">10 s</option>
+                <option value="20" selected>20 s</option>
+                <option value="45">45 s</option>
+                <option value="90">1 min 30</option>
+              </select>
+            </label>
+            <label class="field"><span>Points de vie</span>
+              <select id="set-hp">
+                <option value="60">60</option>
+                <option value="100" selected>100</option>
+                <option value="200">200</option>
+              </select>
+            </label>
+          </div>
+          <button id="btn-start" class="btn primary big">Lancer la partie</button>
+        </div>
+        <p id="lobby-wait" class="note">En attente de l'hôte…</p>
+        <p id="lobby-error" class="error"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Scan d'une tenue -->
+  <section id="screen-scan" class="screen hidden">
+    <video id="scan-video" playsinline muted autoplay></video>
+    <div class="scan-frame"></div>
+    <div class="scan-top"><p id="scan-status">Vise le joueur de la tête aux genoux.</p></div>
+    <div class="scan-bar">
+      <div id="scan-preview" class="outfit big"><i></i><i></i></div>
+      <label class="field"><span>Tenue de</span><select id="scan-target"></select></label>
+      <button id="btn-scan-ok" class="btn primary" disabled>Valider</button>
+      <button id="btn-scan-cancel" class="btn">Annuler</button>
+    </div>
+  </section>
+
+  <!-- Chargement -->
+  <section id="screen-loading" class="screen hidden">
+    <div class="loading">
+      <div class="spinner"></div>
+      <p id="loading-text">Chargement…</p>
+    </div>
+  </section>
+
+  <!-- Fin de partie -->
+  <section id="screen-end" class="screen hidden">
+    <div class="shell end">
+      <header class="end-head">
+        <span class="label">Fin de partie</span>
+        <h1 id="end-title">Victoire</h1>
+        <p id="end-sub"></p>
+      </header>
+      <div class="card scroll">
+        <ol id="end-ranking" class="list ranking"></ol>
+        <button id="btn-end-defi" class="btn hidden">Défier un ami avec ce score</button>
+        <div class="row">
+          <button id="btn-end-story" class="btn primary hidden">Lire le chapitre débloqué</button>
+          <button id="btn-again" class="btn primary">Retour au salon</button>
+          <button id="btn-end-quit" class="btn">Quitter</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Lecture d'un texte de l'histoire (intro, chapitres), par-dessus tout le reste -->
+  <div id="story-overlay" class="hidden" role="dialog" aria-modal="true">
+    <div class="card scroll story">
+      <div id="story-body"></div>
+      <button id="story-close" class="btn primary">Continuer</button>
+    </div>
+  </div>
+
+  <script src="vendor/peerjs.min.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
