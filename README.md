@@ -238,7 +238,7 @@ Pour ajouter une arme, ajoute une entrée dans `WEAPONS`, son nom dans `WEAPON_O
 
 Choisis **Zombies · coopération** dans le salon (l'hôte peut lancer seul), ou touche **Zombies solo** sur l'accueil pour jouer sans réseau.
 
-- **Zombies en AR.** Des zombies 3D (modèle Kenney) apparaissent à 14–30 m autour des joueurs et marchent vers le plus proche. Ils sont placés grâce au GPS (position) et à la boussole (direction et inclinaison du téléphone) : ce n'est pas de l'AR « collée au sol » comme ARKit/ARCore, les zombies peuvent glisser de quelques mètres quand le GPS bouge.
+- **Zombies en AR.** Des zombies 3D (corps sculpté pour le jeu) apparaissent à 14–30 m autour des joueurs et marchent vers le plus proche. Ils sont placés grâce au GPS (position) et à la boussole (direction et inclinaison du téléphone) : ce n'est pas de l'AR « collée au sol » comme ARKit/ARCore, les zombies peuvent glisser de quelques mètres quand le GPS bouge.
 - **Coopération.** L'hôte (`js/host.js`) simule les zombies 4 fois par seconde et envoie leur état aux autres téléphones 2 fois par seconde ; chaque téléphone interpole leur mouvement. Pas de tir entre joueurs.
 - **Tir et XP.** Bouton **FEU** (ou toucher l'écran). Tête ×2. Zombie 10 XP, coureur 15, brute 35, +5 pour un tir à la tête mortel. L'XP et le niveau sont gardés dans le téléphone (`localStorage`).
 - **Vagues.** 4 zombies à la vague 1, +2 par vague, coureurs dès la vague 3, brutes dès la vague 5. Victoire si vous tenez jusqu'à la fin du temps, défaite si tout le monde tombe en même temps (réapparition après 15 s sinon).
@@ -262,6 +262,7 @@ Choisis **Zombies · coopération** dans le salon (l'hôte peut lancer seul), ou
 - **Joueur seul (v1.7.1).** Réglages `SOLO` dans `js/config.js` : 2 zombies à la vague 1, devant le joueur, à 18–26 m, puis un arc de plus en plus large ; dégâts divisés par deux. Des flèches avec la distance montrent les zombies hors champ.
 - **Vertical et caméra (v1.7.1).** Le jeu se joue dans les deux sens (le champ de la caméra est recalculé). Un seul flux caméra est ouvert, partagé entre le salon, l'analyse et la partie, et coupé sur l'accueil.
 - **Ruelle de médina (v1.8).** Carte solo intégrée, en 3D plein écran : ni caméra, ni GPS, ni scan. Joystick pour marcher, doigt ou gyroscope pour regarder. Plan dans `js/maps.js`, décor dans `js/medina.js` (éclairage des lanternes calculé au chargement), textures CC0 dans `assets/maps/` (voir `CREDITS.md`).
+- **Nouveaux zombies (v1.9).** Corps sculpté et articulé (genoux, coudes, mains), vêtements déchirés, peau et tenues variées, marche accordée à la vitesse réelle, griffure et chute. Le tir à la tête suit la vraie position de la tête.
 - **Colosse (v1.8).** Un boss toutes les 5 vagues (`ZOMBIE.bossEvery`), avec barre de vie et objet garanti.
 - **Son 3D (v1.8).** Les zombies s'entendent devant, derrière, à gauche ou à droite (HRTF, à écouter au casque).
 - **Score et classement (v1.8).** 10 points par XP, 100 par vague. Le classement est gardé dans chaque téléphone ; « Défier un ami » envoie un lien avec le pseudo, le score et la vague. Il n'y a pas de serveur : un score reçu par lien n'est pas vérifié.
@@ -300,7 +301,7 @@ Contenus tiers embarqués :
 
 - [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) (Apache 2.0), [PeerJS](https://github.com/peers/peerjs) (MIT) et [three.js](https://github.com/mrdoob/three.js) (MIT), dans `vendor/`.
 - Armes 3D : modélisées par le code de ce fork (`js/guns.js`), sans fichier tiers. Les anciens modèles [Blaster Kit](https://kenney.nl/assets/blaster-kit) de Kenney (domaine public, CC0) restent dans `assets/models/` mais ne sont plus affichés.
-- Modèle 3D du zombie : [Graveyard Kit](https://kenney.nl/assets/graveyard-kit) de Kenney, domaine public (CC0), dans `assets/models/zombie/` (voir `assets/models/CREDITS.md`).
+- Modèle 3D du zombie : original, sculpté par `tools/sculpt_zombie.py` ; matériaux et animations calculés dans `js/zombiemodel.js`. Jusqu'à la v1.8, il venait du [Graveyard Kit](https://kenney.nl/assets/graveyard-kit) de Kenney (CC0).
 - Sons : générés par le code (`js/audio.js`), aucun fichier audio tiers.
 - [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) 0.10.1 (MIT, Garrett Johnson), dans `vendor/three-mesh-bvh/` : lancer de rayons rapide contre les murs.
 - [Spark](https://github.com/sparkjsdev/spark) 2.4.0 (MIT, World Labs), dans `vendor/spark/` : rendu des splats gaussiens de la démo lieu scanné.

@@ -73,10 +73,10 @@ test('partie : les zombies de l\'hôte arrivent, meurent, et l\'hôte revient à
 });
 
 test('médina : 12 zombies lents rejoignent le joueur, aucun ne se fige contre un mur', async () => {
-  const jam = async (agent) => {
+  const jam = async () => {
     const a = mapArena('medina'), rng = seeded(5); let far = 0;
     for (let k = 0; k < 15; k++) {
-      const nav = await createCrowdNav(a, { agent }), me = randomWalkable(a, rng), zs = [];
+      const nav = await createCrowdNav(a), me = randomWalkable(a, rng), zs = [];
       while (zs.length < 12) {
         const p = randomWalkable(a, rng);
         if (Math.hypot(p.x - me.x, p.y - me.y) > 12 && zs.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > 0.8)) zs.push(zombie(zs.length, p, zs.length < 2 ? 'brute' : 'walker'));
@@ -89,6 +89,17 @@ test('médina : 12 zombies lents rejoignent le joueur, aucun ne se fige contre u
     }
     return far;
   };
-  assert.equal(await jam({}), 0);
-  assert.ok(await jam({ updateFlags: 31, obstacleAvoidanceType: 1, separationWeight: 1.5, collisionQueryRange: 3 }) > 0, 'le test voit bien le blocage de l\'ancien réglage');
+  assert.equal(await jam(), 0);
+});
+
+test('un zombie lent dépasse un voisin arrêté au lieu d\'être repoussé sans fin', async () => {
+  const run = async (agent) => {
+    const a = mapArena('medina'), nav = await createCrowdNav(a, { agent }), z = zombie('lent', { x: 12.2, y: -1.2 }, 'brute'), stop = zombie('voisin', { x: 10, y: -2.9 });
+    nav.want(stop, stop, 0.1);
+    for (let t = 0; t < 40; t += 0.25) { nav.want(z, MEDINA.spot, 0.375); nav.step([z, stop], 0.25); }
+    nav.destroy(); return Math.hypot(z.x - 12.2, z.y + 1.2);
+  };
+  const now = await run({}), before = await run({ separationWeight: 1.5, collisionQueryRange: 3 });
+  assert.ok(now > 8, `avance de ${now.toFixed(1)} m`);
+  assert.ok(before < now, `ancien réglage : ${before.toFixed(1)} m`);
 });

@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { clone as cloneSkinned } from '../vendor/three/utils/SkeletonUtils.js';
-import { loadZombieModel, zombieMaterials } from './zombies3d.js';
+import { loadZombieModel, dressZombie } from './zombiemodel.js';
 import { audioCtx, unlockAudio } from './audio.js';
 
 const DURATION = 37;
@@ -269,7 +269,7 @@ export function playCinematic() {
       const spots = [[0, -40, 0.75, 0], [-1.6, -43, 0.68, 0.4], [1.9, -45.5, 0.72, 0.8], [-3.2, -50, 0.65, 0.2], [3.3, -52, 0.7, 0.6], [0.6, -56, 0.62, 0.9], [-0.9, -61, 0.66, 0.3]];
       for (const [x, z, speed, phase] of spots) {
         const root = cloneSkinned(m.template);
-        zombieMaterials(root, [0.85, 0.9, 0.85]);
+        dressZombie(root);
         const s = (1.75 + Math.random() * 0.15) / m.modelH;
         root.scale.setScalar(s); root.position.y = m.lift * s;
         const holder = new THREE.Group(); holder.add(root); holder.position.set(x, 0, z); scene.add(holder);

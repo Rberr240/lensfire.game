@@ -1177,6 +1177,7 @@ async function startGame() {
   $('stage').classList.remove('hidden');
   $('killfeed').innerHTML = '';
   $('tap-hint').classList.remove('gone');
+  clearTimeout(local.hintT); local.hintT = setTimeout(() => $('tap-hint').classList.add('gone'), 10000);
   $('dead-overlay').classList.add('hidden');
   $('dead-note').textContent = 'Tu peux regarder la suite de la partie.';
   $('countdown').querySelector('small').textContent = coopMode() ? 'Les zombies arrivent' : teamMode() ? 'Rejoins ta base' : 'Cachez-vous';
