@@ -72,6 +72,7 @@
     <div id="hud">
       <button id="btn-quit" class="hud-btn" aria-label="Quitter"><svg viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
       <canvas id="minimap" aria-label="Radar"></canvas>
+      <ul id="team"></ul>
       <button id="btn-chat" class="hud-btn small" aria-label="Chat"><svg viewBox="0 0 24 24"><use href="#i-chat"/></svg></button>
       <button id="btn-mic" class="hud-btn small hidden" aria-label="Micro"><svg viewBox="0 0 24 24"><use id="mic-icon" href="#i-mic-off"/></svg></button>
       <button id="btn-ctl" class="hud-btn small" aria-label="Commandes"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg></button>
@@ -164,10 +165,8 @@
           <span>Pseudo</span>
           <input id="in-name" maxlength="14" autocomplete="nickname" placeholder="Ton pseudo">
         </label>
-        <button id="btn-zombie-solo" class="btn primary big toxic"><svg viewBox="0 0 24 24"><use href="#i-skull"/></svg>Zombies solo</button>
-        <button id="btn-medina" class="map-card"><img src="assets/maps/medina/card.jpg" alt="" width="640" height="250"><b>La médina</b><small>Sans caméra ni scan · joystick</small></button>
-        <button id="btn-solo-map" class="link">Solo avec un scan ou une carte</button>
-        <button id="btn-create" class="btn big">Créer une partie</button>
+        <button id="btn-play" class="btn primary big toxic"><svg viewBox="0 0 24 24"><use href="#i-skull"/></svg>Jouer</button>
+        <button id="btn-create" class="btn">Salon libre · tous les modes</button>
         <div class="divider"><span>ou rejoindre un ami</span></div>
         <div class="join">
           <input id="in-code" maxlength="5" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false">
@@ -190,6 +189,34 @@
     </div>
   </section>
 
+  <!-- Menu Jouer : joueurs, lieu, difficulté -->
+  <section id="screen-play" class="screen hidden">
+    <div class="shell">
+      <div class="card scroll play-card">
+        <div class="play-head"><button id="btn-play-back" class="btn icon" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><h2>Zombies</h2></div>
+        <div class="play-cols">
+          <div>
+            <span class="label">Joueurs</span>
+            <div id="play-n" class="ctl-seg" role="group" aria-label="Joueurs"><button type="button" data-v="1">Solo</button><button type="button" data-v="2">Duo</button><button type="button" data-v="3">Trio</button></div>
+            <span class="label">Difficulté</span>
+            <div id="play-diff" class="ctl-seg" role="group" aria-label="Difficulté"><button type="button" data-v="easy">Facile</button><button type="button" data-v="normal">Normal</button><button type="button" data-v="hard">Difficile</button></div>
+          </div>
+          <div>
+            <span class="label">Lieu</span>
+            <button id="btn-medina" type="button" class="map-card"><img src="assets/maps/medina/card.jpg" alt="" width="640" height="250"><b>La médina</b><small>Sans caméra ni scan · joystick</small></button>
+            <div class="place-row">
+              <button id="btn-zombie-solo" type="button" class="place"><b>Autour de moi</b><small>Avec la caméra</small></button>
+              <button id="btn-solo-map" type="button" class="place"><b>Mon lieu</b><small>Scan ou carte enregistrée</small></button>
+            </div>
+          </div>
+        </div>
+        <p id="play-note" class="note"></p>
+        <p id="play-error" class="error"></p>
+        <button id="btn-go" class="btn primary big toxic">Commencer</button>
+      </div>
+    </div>
+  </section>
+
   <!-- Comment jouer -->
   <section id="screen-howto" class="screen hidden">
     <div class="shell">
@@ -203,8 +230,8 @@
           <li><b>Trois armes.</b> Fusil, sniper à lunette et pistolet. Le bouton de visée zoome et resserre le tir.</li>
           <li><b>Survivre.</b> Bouclier, kits de soin (4 s sans tirer), ravitaillement toutes les 90 s. Chaque élimination te rend bouclier, munitions et soin.</li>
           <li><b>Trois modes.</b> Battle royale (le dernier en vie gagne), Capture du drapeau et Roi de la colline. Dans les deux derniers, on joue en deux équipes et on réapparaît 10 s après avoir été éliminé. Les drapeaux et la colline sont des points GPS posés dans le salon.</li>
-          <li class="tr"><b>Mode zombies.</b> En coopération (ou seul avec « Zombies solo »), des zombies virtuels apparaissent autour de vous dans la caméra et marchent vers le joueur le plus proche. Le bouton FEU tire, la tête compte double. Chaque zombie tué donne de l'XP, gardée dans le téléphone (niveaux). Des vagues de plus en plus grosses arrivent ; survivez jusqu'à la fin du temps. Les armes se débloquent avec le niveau : pistolet, fusil (niv. 2), fusil à pompe (niv. 3), sniper (niv. 5). Tes statistiques sont dans « Mon profil ». Sans boussole, fais glisser le doigt pour tourner la vue.</li>
-          <li><b>Analyser le lieu.</b> C'est facultatif : « Zombies solo » démarre directement. Pour que les zombies tiennent compte des murs, celui qui lance la partie peut analyser le lieu (« Solo avec un scan ou une carte », ou dans le salon) : fermé (salon, garage) ou ouvert (rue calme, parc). Android : scan 3D de 30 à 60 s. iPhone : vise le pied de chaque coin de la pièce. Dehors : fais le tour de la zone à pied. Ceux qui rejoignent avec le code reçoivent la carte et n'ont rien à scanner ; dans un lieu fermé, ils se placent à droite de l'hôte et touchent « Aligné ». Les zombies contournent alors les meubles et les balles s'arrêtent sur les murs.</li>
+          <li class="tr"><b>Mode zombies.</b> En coopération (ou seul avec « Jouer »), des zombies virtuels apparaissent autour de vous dans la caméra et marchent vers le joueur le plus proche. Le bouton FEU tire, la tête compte double. Chaque zombie tué donne de l'XP, gardée dans le téléphone (niveaux). Des vagues de plus en plus grosses arrivent ; survivez jusqu'à la fin du temps. Les armes se débloquent avec le niveau : pistolet, fusil (niv. 2), fusil à pompe (niv. 3), sniper (niv. 5). Tes statistiques sont dans « Mon profil ». Sans boussole, fais glisser le doigt pour tourner la vue.</li>
+          <li><b>Analyser le lieu.</b> C'est facultatif : « Jouer » démarre directement. Pour que les zombies tiennent compte des murs, celui qui lance la partie peut analyser le lieu (« Jouer » → « Mon lieu », ou dans le salon) : fermé (salon, garage) ou ouvert (rue calme, parc). Android : scan 3D de 30 à 60 s. iPhone : vise le pied de chaque coin de la pièce. Dehors : fais le tour de la zone à pied. Ceux qui rejoignent avec le code reçoivent la carte et n'ont rien à scanner ; dans un lieu fermé, ils se placent à droite de l'hôte et touchent « Aligné ». Les zombies contournent alors les meubles et les balles s'arrêtent sur les murs.</li>
           <li><b>Cartes et joueurs à distance.</b> Chaque lieu analysé est gardé dans le téléphone comme une carte de jeu, avec un nom : « Mes cartes » permet d'y rejouer sans rescanner, et ⇪ l'envoie à un ami. Un ami qui n'est pas sur place rejoint avec le code et coche « Je joue à distance » : il voit la pièce de l'hôte en 3D par-dessus sa caméra, regarde autour en tournant son téléphone et se déplace au joystick (avancer, reculer, pas de côté), sans traverser les murs. Les autres le voient en avatar.</li>
           <li class="tr"><b>Objets et missions.</b> Munitions, trousses de soin, boucliers et cristaux d'XP tombent des zombies ou apparaissent au sol : marche dessus, ou vise-les à moins de 12 m et touche « Ramasser ». Une mission (par exemple « Tue 10 zombies ») s'affiche en haut et rapporte un bonus d'XP.</li>
           <li><b>Histoire.</b> Un virus s'est répandu au Maroc. Des missions secrètes, cachées dans le mode zombies, débloquent les chapitres de l'histoire. Ils restent lisibles depuis l'accueil (« Histoire »).</li>
@@ -332,6 +359,7 @@
           <button id="btn-share" class="btn primary"><svg viewBox="0 0 24 24"><use href="#i-share"/></svg><span>Partager</span></button>
         </div>
         <p id="share-url" class="mono"></p>
+        <p id="squad-line" class="squad-line hidden"></p>
 
         <h3>Joueurs <span id="player-count"></span></h3>
         <ul id="player-list" class="list"></ul>
@@ -349,12 +377,12 @@
       </div>
 
       <div class="card scroll">
-        <h3>Ta tenue</h3>
-        <div class="outfit-row">
+        <h3 class="for-body">Ta tenue</h3>
+        <div class="outfit-row for-body">
           <div id="my-color-preview" class="outfit"><i></i><i></i></div>
           <button id="btn-scan" class="btn"><svg viewBox="0 0 24 24"><use href="#i-scan"/></svg><span>Scanner une tenue</span></button>
         </div>
-        <span class="label">Ou choisis la couleur de ton haut</span>
+        <span class="label">Couleur de ton haut</span>
         <div id="color-grid" class="color-grid"></div>
 
         <div id="obj-box" class="hidden">
@@ -381,7 +409,7 @@
         <div id="host-settings" class="hidden">
           <h3>Réglages</h3>
           <div class="settings">
-            <label class="field wide"><span>Mode de jeu</span>
+            <label class="field wide" id="field-mode"><span>Mode de jeu</span>
               <select id="set-mode">
                 <option value="br" selected>Battle royale · chacun pour soi</option>
                 <option value="ctf">Capture du drapeau · 2 équipes</option>

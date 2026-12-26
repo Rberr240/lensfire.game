@@ -1,6 +1,6 @@
 // Réglages du jeu. Tout ce qui touche à l'équilibrage se trouve ici.
 
-export const VERSION = '2.0.0';
+export const VERSION = '2.1.0';
 
 // Joueur à distance (il joue dans la carte de l'hôte avec un joystick) : vitesse de marche, m/s.
 export const REMOTE_SPEED = 1.6;
@@ -141,6 +141,13 @@ export const SOLO = {
   spawnMax: 26,
   front: [12, 45, 100],
   dmg: 0.5,              // multiplicateur des dégâts reçus
+};
+
+// Parties à deux ou trois (menu « Jouer ») : nombre de zombies et dégâts reçus selon la taille de l'équipe.
+export const SQUADS = {
+  1: { name: 'Solo' },
+  2: { name: 'Duo', firstWave: 3, perWave: 1.5, dmg: 0.65 },
+  3: { name: 'Trio', firstWave: 4, perWave: 2, dmg: 0.8 },
 };
 
 // Objets au sol.

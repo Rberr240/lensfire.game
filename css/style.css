@@ -826,3 +826,42 @@ body:not(.coop) #btn-ctl { display: none; }
 .ctl-row input[type=range] { width: 100%; min-height: 32px; padding: 0; accent-color: var(--toxic); }
 .ctl-panel { position: absolute; z-index: 14; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, 90vw); max-height: 92%; overflow: auto; padding: 16px; border-radius: 18px; background: rgba(10, 11, 13, .94); border: 1px solid rgba(155, 225, 93, .35); display: flex; flex-direction: column; gap: 12px; touch-action: pan-y; }
 .ctl-panel > b { font: 400 1.4rem/1 var(--display); letter-spacing: .04em; text-transform: uppercase; color: var(--toxic); }
+
+/* ---------- Menu Jouer (v2.1) ---------- */
+.play-card { gap: 12px; }
+.play-head { display: flex; align-items: center; gap: 12px; }
+.play-head h2 { margin: 0; }
+.play-head .btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; }
+.play-head svg { width: 22px; height: 22px; }
+.play-cols, .play-cols > div { display: flex; flex-direction: column; gap: 10px; }
+.play-cols .ctl-seg button { min-height: 46px; font-size: .95rem; }
+.map-card.on, .place.on { border-color: var(--toxic); box-shadow: 0 0 0 2px var(--toxic) inset, 0 0 18px rgba(155, 225, 93, .18); }
+.map-card.on::before { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; box-shadow: 0 0 0 2px var(--toxic) inset; }
+.place-row { display: flex; gap: 10px; }
+.place { flex: 1; min-height: 58px; padding: 8px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.place b, .place small { display: block; }
+.place small { color: var(--muted); font-size: .74rem; }
+.squad-line { margin: 0; color: var(--toxic); font: 400 1.25rem/1.1 var(--display); letter-spacing: .04em; text-transform: uppercase; }
+#screen-lobby.easy :is(.for-body, #base-box, #field-mode) { display: none; }
+html[data-rtl] .place { text-align: right; }
+html[data-rtl] #btn-play-back svg { transform: scaleX(-1); }
+@media (orientation: landscape) and (max-height: 500px) { .play-cols { flex-direction: row; } .play-cols > div { flex: 1; } #play-note { margin: 0; } }
+#team { position: absolute; z-index: 3; top: calc(124px + var(--safe-t)); left: calc(14px + var(--safe-l)); margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; pointer-events: none; font-size: .74rem; }
+#team li { display: flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 9px; background: rgba(10, 11, 13, .6); color: #fff; }
+#team i { width: 8px; height: 8px; border-radius: 50%; border: 1px solid #fff; }
+#team b { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#team span { font-weight: 800; color: #7dea9d; }
+#team .low span { color: #ff6b5e; }
+#team .down { opacity: .75; } #team .down span { color: #ffb45e; }
+@media (orientation: portrait) { #team { top: calc(156px + var(--safe-t)); } }
+/* Partie à plusieurs : chat, micro et commandes en ligne sous la minimap, puis l'équipe. */
+#btn-chat:not(.hidden) ~ #btn-ctl { left: calc(12px + var(--safe-l)); top: calc(54px + var(--safe-t)); }
+body.coop #btn-chat:not(.hidden) { top: calc(98px + var(--safe-t)); }
+body.coop #btn-mic:not(.hidden) { top: calc(10px + var(--safe-t)); left: calc(176px + var(--safe-l)); }
+body.coop #team { left: calc(56px + var(--safe-l)); top: calc(126px + var(--safe-t)); }
+@media (orientation: landscape) and (max-height: 500px) {
+  body.coop #team { top: calc(54px + var(--safe-t)); left: calc(158px + var(--safe-l)); }
+  body.coop #btn-mic:not(.hidden) { left: calc(158px + var(--safe-l)); }
+  .play-card { gap: 8px; padding-top: 12px; padding-bottom: 12px; } .play-cols > div { gap: 6px; } .play-cols .ctl-seg button { min-height: 40px; } .place { min-height: 50px; padding: 5px 12px; } #screen-play .btn.big { min-height: 48px; padding-block: 8px; } #play-error:empty { display: none; }
+}
+@media (orientation: portrait) { body.coop #btn-mic:not(.hidden) { top: calc(142px + var(--safe-t)); left: calc(12px + var(--safe-l)); } body.coop #team { top: calc(158px + var(--safe-t)); } }

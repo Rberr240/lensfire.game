@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { clone as cloneSkinned } from '../vendor/three/utils/SkeletonUtils.js';
-import { loadZombieModel, dressZombie, GAIT_SPEED } from './zombiemodel.js';
+import { loadZombieModel, dressZombie, dressSurvivor, GAIT_SPEED } from './zombiemodel.js';
 import { ZOMBIE, ITEMS, BASE } from './config.js';
 import { mergeGeometries } from '../vendor/three/utils/BufferGeometryUtils.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
@@ -288,20 +288,24 @@ export function createZombieView(canvas) {
 
   // Avatars des autres joueurs (pour les joueurs à distance, et des joueurs à distance pour les autres).
   function makeMate(color, name) {
-    const g = new THREE.Group(), col = rgb(color || [200, 200, 200]);
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.9, 4, 10), new THREE.MeshLambertMaterial({ color: col }));
-    body.position.y = 0.75; g.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), new THREE.MeshLambertMaterial({ color: 0xd9b08c }));
-    head.position.y = 1.5; g.add(head);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.08), new THREE.MeshBasicMaterial({ color: 0x9be15d }));
-    visor.position.set(0, 1.52, -0.14); g.add(visor);
+    const g = new THREE.Group(), col = rgb(color || [200, 200, 200]), mate = { g, x: null, y: null, speed: 0 };
+    if (template) {
+      const root = cloneSkinned(template); dressSurvivor(root, col); root.scale.setScalar(ZOMBIE_H / modelH); root.rotation.y = Math.PI; g.add(root);
+      mate.mixer = new THREE.AnimationMixer(root); mate.act = {};
+      for (const n of ['guard', 'march']) mate.act[n] = mate.mixer.clipAction(clips.find((q) => q.name === n)).play();
+      mate.act.march.setEffectiveWeight(0);
+      const shadow = new THREE.Mesh(shadowGeo, shadowMat); shadow.scale.setScalar(0.95); shadow.position.y = 0.01; g.add(shadow);
+    } else {
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.9, 4, 10), new THREE.MeshLambertMaterial({ color: col }));
+      body.position.y = 0.75; g.add(body);
+    }
     const c = document.createElement('canvas'); c.width = 256; c.height = 64;
     const x = c.getContext('2d'); x.font = 'bold 34px system-ui, sans-serif'; x.textAlign = 'center';
     x.fillStyle = 'rgba(10,11,13,.7)'; x.fillRect(0, 8, 256, 48); x.fillStyle = '#fff'; x.fillText(String(name || '').slice(0, 14), 128, 44);
     const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
-    tag.scale.set(0.9, 0.225, 1); tag.position.y = 1.95; g.add(tag);
+    tag.scale.set(0.9, 0.225, 1); tag.position.y = 2.12; g.add(tag);
     scene.add(g);
-    return { g, x: null, y: null };
+    return mate;
   }
   const mMap = new Map();
 
@@ -477,6 +481,14 @@ export function createZombieView(canvas) {
         if (!m) { m = makeMate(p.color, p.name); mMap.set(p.id, m); }
         const k = m.x === null ? 1 : Math.min(1, dt * 6);
         m.x = m.x === null ? p.x : m.x + (p.x - m.x) * k; m.y = m.y === null ? p.y : m.y + (p.y - m.y) * k;
+        if (m.mixer) {
+          // Marche accordée à la vitesse réelle, lissée.
+          const v = m.px === undefined || !dt ? 0 : Math.min(4, Math.hypot(m.x - m.px, m.y - m.py) / dt); m.px = m.x; m.py = m.y;
+          m.speed += (v - m.speed) * Math.min(1, dt * 5);
+          const w = Math.min(1, m.speed / 0.7);
+          m.act.march.setEffectiveWeight(w); m.act.guard.setEffectiveWeight(1 - w); m.act.march.setEffectiveTimeScale(Math.max(0.5, m.speed / GAIT_SPEED.march));
+          m.mixer.update(dt);
+        }
         const d = place(m.g, m.x, m.y, me);
         m.g.rotation.y = -(p.h || 0) * RAD;
         m.g.visible = d > 0.35;

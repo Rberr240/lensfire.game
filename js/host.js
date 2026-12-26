@@ -1,7 +1,7 @@
 // Logique de partie, exécutée uniquement sur le téléphone de l'hôte.
 // L'hôte fait autorité : PV, bouclier, éliminations, zone et classement.
 
-import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ, ZOMBIE, SOLO, ITEMS, MISSIONS, BASE, DIFFICULTY, STORY, BUILTIN, isBuiltin, moveSpeed } from './config.js';
+import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ, ZOMBIE, SOLO, SQUADS, ITEMS, MISSIONS, BASE, DIFFICULTY, STORY, BUILTIN, isBuiltin, moveSpeed } from './config.js';
 import { wallBetween, decodeArena, encodeArena, spawnPoint, findPath, nearestWalkable, randomWalkable, maxAliveFor, walkable } from './arena.js';
 
 export function distanceM(a, b) {
@@ -97,7 +97,7 @@ export class HostGame {
   join(id, name, color, isHost = false) {
     if (this.s.players[id]) return true;
     if (this.s.phase !== 'lobby') { this.out({ t: 'reject', reason: 'La partie a déjà commencé.' }, id); return false; }
-    if (Object.keys(this.s.players).length >= MAX_PLAYERS) { this.out({ t: 'reject', reason: 'La partie est pleine.' }, id); return false; }
+    if (Object.keys(this.s.players).length >= Math.min(MAX_PLAYERS, this.s.settings.slots || MAX_PLAYERS)) { this.out({ t: 'reject', reason: 'La partie est pleine.' }, id); return false; }
     this.s.players[id] = {
       name: clean(name, 14) || 'Joueur', color: cleanColor(color), bottom: null, host: isHost, team: this.smallerTeam(),
       caps: 0, hillTime: 0, respawnAt: 0,
@@ -274,7 +274,7 @@ export class HostGame {
     if (coop && this.arena?.anchor && this.arena.kind === 'outdoor') s.anchor = { ...this.arena.anchor };
     if (!this.arena) for (const p of Object.values(s.players)) p.remote = false; // à distance : seulement avec une carte
     s.zombies = []; s.items = []; s.wave = 0; s.zkills = 0; s.result = null;
-    if (isBuiltin(this.arena)) this.spots = {}; // carte intégrée : on repart de l'entrée
+    if (isBuiltin(this.arena)) { this.spots = {}; for (const p of Object.values(s.players)) p.remote = true; } // carte intégrée : tout le monde part de l'entrée, au joystick
     this.waveLeft = 0; this.bossDue = false; this.nextSpawn = 0; this.nextWave = s.t0 + 3000; this.nextGround = s.t0 + ITEMS.groundEvery;
     if (team) {
       // Équipe vide : on rééquilibre.
@@ -552,6 +552,9 @@ export class HostGame {
   // Un seul joueur dans la partie : réglages SOLO.
   solo() { return Object.values(this.s.players).filter((p) => !p.gone).length === 1; }
 
+  // Nombre de zombies et dégâts : seul, en duo, en trio, ou réglages normaux du salon libre.
+  squad() { return this.solo() ? SOLO : (this.s.settings.slots && SQUADS[Object.values(this.s.players).filter((p) => !p.gone).length]) || ZOMBIE; }
+
   // Position d'un joueur en mètres autour de l'ancre (0,0 sans GPS).
   local(id) {
     const s = this.s, a = this.arena;
@@ -683,7 +686,7 @@ export class HostGame {
     const living = s.zombies.filter((z) => !z.dead);
     if (this.waveLeft <= 0 && !living.length && now >= this.nextWave) {
       s.wave++;
-      const { firstWave, perWave } = this.solo() ? SOLO : ZOMBIE;
+      const { firstWave, perWave } = this.squad();
       this.waveLeft = Math.max(1, Math.round((firstWave + perWave * (s.wave - 1)) * this.diff().count));
       this.nextSpawn = now;
       this.bossDue = s.wave % ZOMBIE.bossEvery === 0;
@@ -738,7 +741,7 @@ export class HostGame {
         if (now - z.lastAtk >= ZOMBIE.attackEvery) {
           z.lastAtk = now;
           this.ev({ e: 'zattack', zid: z.id, victim: best.id });
-          this.damage(best.id, Math.max(1, Math.round(def.dmg * this.diff().dmg * (this.solo() ? SOLO.dmg : 1))), null, 'zombie', false);
+          this.damage(best.id, Math.max(1, Math.round(def.dmg * this.diff().dmg * (this.squad().dmg ?? 1))), null, 'zombie', false);
           if (s.phase !== 'playing') return;
         }
       }

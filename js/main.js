@@ -1,6 +1,6 @@
 // Lensfire : interface, boucle de jeu et HUD.
 
-import { WEAPONS, WEAPON_ORDER, COOP_WEAPON_ORDER, WEAPON_UNLOCK, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, levelOf, xpForLevel, DIFFICULTY, GPS_FILTER, moveSpeed } from './config.js';
+import { WEAPONS, WEAPON_ORDER, COOP_WEAPON_ORDER, WEAPON_UNLOCK, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, levelOf, xpForLevel, DIFFICULTY, GPS_FILTER, SQUADS, moveSpeed } from './config.js';
 import { PALETTE, css, colorDist, matchPlayer } from './color.js';
 import { unlockAudio, play, buzz } from './audio.js';
 import { initVision, visionReady, detect, hitTest, scanOutfit, voteIdentity } from './vision.js';
@@ -100,7 +100,7 @@ const teamName = (t) => `Équipe ${TEAMS[t ? 1 : 0].fem}`;
 const isAlly = (pid) => teamMode() && pid !== myId() && state.players[pid]?.team === myPlayer()?.team;
 
 // ---------- Écrans ----------
-const SCREENS = ['home', 'scores', 'settings', 'howto', 'profile', 'story', 'test', 'lobby', 'scan', 'loading', 'end'];
+const SCREENS = ['home', 'play', 'scores', 'settings', 'howto', 'profile', 'story', 'test', 'lobby', 'scan', 'loading', 'end'];
 function show(name) {
   for (const s of SCREENS) $('screen-' + s).classList.toggle('hidden', s !== name);
   if (name === 'home') stopCamera(); // batterie : pas de caméra allumée sur l'accueil
@@ -301,7 +301,7 @@ $('btn-create').onclick = async () => {
   goFullscreen(); loading('Création de la partie…');
   try {
     bindSession(await hostSession(name, me.color));
-    sendMyOutfit(); enterLobby(); onState(session.game.s);
+    sendMyOutfit(); enterLobby(session.game.s); onState(session.game.s);
   } catch (err) { show('home'); $('home-error').textContent = netError(err); }
 };
 
@@ -312,7 +312,7 @@ $('btn-join').onclick = async () => {
   initCompass(); goFullscreen(); loading('Connexion à la partie…');
   try {
     bindSession(await joinSession(code, name, me.color));
-    sendMyOutfit(); enterLobby(); onState(session.lastState);
+    sendMyOutfit(); enterLobby(session.lastState); onState(session.lastState);
   } catch (err) { show('home'); $('home-error').textContent = netError(err); }
 };
 
@@ -329,24 +329,69 @@ $('btn-training').onclick = () => {
 
 // Zombies en solo : partie locale, sans réseau. On joue directement, sans rien analyser ;
 // le second bouton permet d'analyser son lieu ou de reprendre une carte enregistrée.
-$('btn-zombie-solo').onclick = () => soloGame(false);
-$('btn-solo-map').onclick = () => soloGame(true);
+// Menu « Jouer » : nombre de joueurs, puis lieu, puis difficulté. Les choix sont gardés dans le téléphone.
+const PLACES = { medina: 'btn-medina', here: 'btn-zombie-solo', maps: 'btn-solo-map' };
+const pick = { n: 1, place: 'medina', diff: 'normal', ...store.get('play', {}) };
+if (!SQUADS[pick.n]) pick.n = 1; if (!PLACES[pick.place]) pick.place = 'medina'; if (!DIFFICULTY[pick.diff]) pick.diff = 'normal';
+function renderPlay() {
+  for (const [box, key] of [['play-n', 'n'], ['play-diff', 'diff']]) for (const b of $(box).children) { const on = String(pick[key]) === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  for (const [k, id] of Object.entries(PLACES)) { $(id).classList.toggle('on', pick.place === k); $(id).setAttribute('aria-pressed', pick.place === k); }
+  $('play-note').textContent = pick.n === 1 ? 'Seul, sans réseau. La partie démarre tout de suite.' : pick.n === 2 ? 'Tu crées la partie, tu envoies le lien à ton ami, et vous jouez ensemble.' : 'Tu crées la partie, tu envoies le lien à tes deux amis, et vous jouez ensemble.';
+  $('btn-go').textContent = pick.n === 1 ? 'Commencer' : pick.n === 2 ? 'Créer le duo' : 'Créer le trio';
+}
+const choose = (k, v) => { pick[k] = v; store.set('play', pick); $('play-error').textContent = ''; renderPlay(); };
+for (const b of $('play-n').children) b.onclick = () => choose('n', +b.dataset.v);
+for (const b of $('play-diff').children) b.onclick = () => choose('diff', b.dataset.v);
+for (const [k, id] of Object.entries(PLACES)) $(id).onclick = () => choose('place', k);
+renderPlay();
+$('btn-play').onclick = () => { if (readName()) { renderPlay(); $('play-error').textContent = ''; show('play'); } };
+$('btn-play-back').onclick = () => show('home');
+$('btn-go').onclick = () => {
+  if (pick.n > 1) return squadGame();
+  return pick.place === 'medina' ? builtinGame('medina') : soloGame(pick.place === 'maps');
+};
+const soloSettings = () => ({ mode: 'zombie', hide: 5, duration: 600, hp: 100, diff: pick.diff });
+
+// Décor d'une carte intégrée, chargé une seule fois.
+const sceneries = new Map();
+function loadScenery(map) {
+  if (!sceneries.has(map.id)) sceneries.set(map.id, map.load().then((m) => m.build()).then((s) => (map.scenery = s)).catch((err) => { sceneries.delete(map.id); throw err; }));
+  return sceneries.get(map.id);
+}
+const mapFailed = (err) => { console.error(err); show('home'); $('home-error').textContent = 'Carte impossible à charger. Vérifie ta connexion et réessaie.'; };
+
 // Carte intégrée : décor 3D plein écran, sans caméra, ni GPS, ni scan.
-$('btn-medina').onclick = () => builtinGame('medina');
 async function builtinGame(id) {
   unlockAudio(); initCompass(); const name = readName(); if (!name) return;
   ensureZombieView();
   await maybeIntro(); await maybeTutorial();
   goFullscreen(); loading(`${MAPS[id].name}…`);
-  try { MAPS[id].scenery ||= await (await MAPS[id].load()).build(); } catch (err) {
-    console.error(err); show('home'); $('home-error').textContent = 'Carte impossible à charger. Vérifie ta connexion et réessaie.'; return;
-  }
+  try { await loadScenery(MAPS[id]); } catch (err) { mapFailed(err); return; }
   const s = localSession(name, me.color);
   bindSession(s);
   s.send({ t: 'arena', arena: encodeArena(mapArena(id)) });
   s.send({ t: 'remote', on: true });
-  s.game.setSettings({ mode: 'zombie', hide: 5, duration: 600, hp: 100 });
+  s.game.setSettings(soloSettings());
   if (!s.game.start(null)) { show('home'); $('home-error').textContent = 'Impossible de lancer la partie.'; }
+}
+
+// Duo ou trio : un salon limité à 2 ou 3 places, déjà réglé.
+async function squadGame() {
+  unlockAudio(); initCompass(); const name = readName(); if (!name) return;
+  ensureZombieView();
+  await maybeIntro(); await maybeTutorial();
+  goFullscreen(); loading('Création de la partie…');
+  let s;
+  try {
+    if (pick.place === 'medina') await loadScenery(MAPS.medina).catch((err) => { err.map = true; throw err; });
+    s = await hostSession(name, me.color);
+  } catch (err) { if (err.map) mapFailed(err); else { show('home'); $('home-error').textContent = netError(err); } return; }
+  s.game.setSettings({ ...soloSettings(), slots: pick.n });
+  if (pick.place === 'medina') { s.send({ t: 'arena', arena: encodeArena(mapArena('medina')) }); s.send({ t: 'remote', on: true }); }
+  bindSession(s);
+  $('set-mode').value = 'zombie'; $('set-duration').value = '600'; $('set-hp').value = '100'; $('set-hide').value = '5'; $('set-diff').value = pick.diff;
+  sendMyOutfit(); enterLobby(s.game.s); onState(s.game.s);
+  if (pick.place === 'maps') $('btn-arena').click();
 }
 async function soloGame(withMap) {
   unlockAudio(); initCompass(); const name = readName(); if (!name) return;
@@ -358,7 +403,7 @@ async function soloGame(withMap) {
   const s = localSession(name, me.color);
   bindSession(s);
   if (scan.arena) s.send({ t: 'arena', arena: encodeArena(scan.arena) });
-  s.game.setSettings({ mode: 'zombie', hide: 5, duration: 600, hp: 100 });
+  s.game.setSettings(soloSettings());
   const center = scan.arena?.kind === 'indoor' ? null : await getPosition(4000);
   if (!s.game.start(center)) { show('home'); $('home-error').textContent = 'Impossible de lancer la partie.'; return; }
   if (!center && !scan.arena) toast('GPS indisponible : les zombies viendront vers toi, sans déplacement réel.', 4000);
@@ -532,9 +577,10 @@ const TESTS = [
   { k: 'remote', t: 'Joueur à distance', d: 'L\'ami est ailleurs (autre pièce, autre ville). Dans le salon, il coche « Je joue à distance ». En jeu : il voit la pièce de l\'hôte par-dessus sa caméra, regarde autour en tournant le téléphone, avance et recule au joystick, ne traverse pas les murs. L\'hôte le voit en avatar au bon endroit ?' },
   { k: 'walls', t: 'Zombies et murs', d: 'Les zombies contournent le canapé au lieu de le traverser ? Un zombie derrière un mur est caché ? Tirer sur un mur fait des étincelles et ne tue pas le zombie derrière ?' },
   { k: 'portrait', t: 'Jouer à la verticale', d: 'Rotation du téléphone verrouillée : tout est lisible, rien ne se chevauche, et les zombies restent bien placés dans l\'image ?' },
-  { k: 'solo', t: 'Zombies solo, chacun 2 min', d: 'La partie démarre sans rien scanner ? Les 2 premiers zombies arrivent devant toi ? Les flèches t\'aident à trouver les autres ? Les zombies restent à peu près à leur place quand tu tournes sur toi ? Ils marchent vers toi ? Le bouton FEU les touche ?' },
+  { k: 'solo', t: 'Solo avec la caméra, 2 min chacun', d: 'La partie démarre sans rien scanner ? Les 2 premiers zombies arrivent devant toi ? Les flèches t\'aident à trouver les autres ? Les zombies restent à peu près à leur place quand tu tournes sur toi ? Ils marchent vers toi ? Le bouton FEU les touche ?' },
   { k: 'commandes', t: 'Commandes et visée, 3 min', d: 'Dans la médina : marche au joystick, tourne la vue et tire en même temps ; recharge et change d\'arme sans lâcher le joystick. Bouton réglages en haut à gauche : essaie « Au doigt » puis « En bougeant le téléphone », et les trois niveaux d\'aide à la visée. Lesquels préfères-tu ? La vitesse du regard est bonne ?' },
-  { k: 'medina', t: 'La médina, 5 min', d: 'Accueil → « La médina ». Va jusqu\'à la fontaine, au souk couvert, aux cuves des tanneurs et à la grande porte. Le décor est beau, fluide ? On se repère ? Les zombies ne passent pas à travers les murs ? Dis si on garde ce style pour les autres cartes.' },
+  { k: 'duo', t: 'Duo dans la médina, 5 min', d: 'Accueil → « Jouer » → Duo → « Créer le duo », puis envoie le lien. Ton ami entre du premier coup ? Vous vous voyez marcher ? Trop facile ou trop dur à deux ?' },
+  { k: 'medina', t: 'La médina, 5 min', d: 'Accueil → « Jouer » → « La médina ». Va jusqu\'à la fontaine, au souk couvert, aux cuves des tanneurs et à la grande porte. Le décor est beau, fluide ? On se repère ? Les zombies ne passent pas à travers les murs ? Dis si on garde ce style pour les autres cartes.' },
   { k: 'boss', t: 'Colosse à la vague 5', d: 'Trop facile, trop dur ? Sa barre de vie est lisible ?' },
   { k: 'install', t: 'Installation et fluidité', d: 'Réglages → installe le jeu, relance-le depuis l\'icône. Active les FPS : combien dans la rue, combien dans la médina ?' },
   { k: 'lang', t: 'Langues', d: 'En bas de l\'accueil : الدارجة puis العربية. Note les phrases qui sonnent mal.' },
@@ -625,7 +671,8 @@ $('in-code').addEventListener('input', (e) => { e.target.value = normCode(e.targ
 // ---------- Salon ----------
 function shareUrl() { return `${location.origin}${location.pathname}?room=${session.code}`; }
 
-function enterLobby() {
+const onBuiltin = (st) => builtinMap(st?.arena ? decodeArena(st.arena) : null);
+function enterLobby(st = state) {
   $('room-code').textContent = session.code;
   $('share-url').textContent = shareUrl();
   $('host-settings').classList.toggle('hidden', !session.isHost);
@@ -633,6 +680,7 @@ function enterLobby() {
   $('lobby-error').textContent = '';
   renderColors();
   show('lobby');
+  if (onBuiltin(st)) return; // carte intégrée : ni caméra, ni détection des corps
   // On prépare tout pendant que les joueurs arrivent.
   ensureCamera().catch((err) => { $('lobby-error').textContent = err.message; });
   initVision().catch(() => {});
@@ -663,18 +711,22 @@ function sendMyOutfit() {
 
 function renderLobby() {
   const ids = Object.keys(state.players);
-  $('player-count').textContent = `(${ids.length})`;
+  const map = coopMode() ? builtinMap(local.arena) : null, slots = state.settings.slots;
+  $('screen-lobby').classList.toggle('easy', !!map);
+  $('squad-line').classList.toggle('hidden', !slots);
+  if (slots) $('squad-line').textContent = [SQUADS[slots]?.name, map?.name, DIFFICULTY[state.settings.diff]?.name].filter(Boolean).join(' · ');
+  $('player-count').textContent = slots ? `(${ids.length}/${slots})` : `(${ids.length})`;
   const list = $('player-list'); list.innerHTML = '';
   let clash = false;
   for (const id of ids) {
     const p = state.players[id];
-    const close = ids.some((o) => o !== id && colorDist(p.color, state.players[o].color) < COLOR_MATCH_MAX
+    const close = !map && ids.some((o) => o !== id && colorDist(p.color, state.players[o].color) < COLOR_MATCH_MAX
       && (!p.bottom || !state.players[o].bottom || colorDist(p.bottom, state.players[o].bottom) < COLOR_MATCH_MAX));
     clash ||= close;
     const li = document.createElement('li');
     if (close) li.classList.add('warn');
     if (id === myId()) li.classList.add('me');
-    const tag = close ? 'Tenue trop proche d\'une autre' : !p.bottom ? 'Tenue à scanner' : p.host ? 'Hôte' : 'Prêt';
+    const tag = map ? p.host ? 'Hôte' : 'Prêt' : close ? 'Tenue trop proche d\'une autre' : !p.bottom ? 'Tenue à scanner' : p.host ? 'Hôte' : 'Prêt';
     const team = teamMode() ? `<span class="team-dot" style="background:${teamCss(p.team)}" title="${teamName(p.team)}"></span>` : '';
     li.innerHTML = `${team}${outfitHtml(p)}<b>${esc(p.name)}</b>${p.host && tag !== 'Hôte' ? '<span class="muted">hôte</span>' : ''}<span class="tag">${tag}</span>`;
     li.dataset.team = teamMode() ? p.team : '';
@@ -691,7 +743,7 @@ function renderLobby() {
   const need = coopMode() ? 1 : 2;
   if (session.isHost) {
     $('btn-start').disabled = ids.length < need;
-    $('btn-start').textContent = ids.length < need ? 'En attente d\'autres joueurs…' : `Lancer la partie · ${ids.length} joueur${ids.length > 1 ? 's' : ''}`;
+    $('btn-start').textContent = ids.length < need ? 'En attente d\'autres joueurs…' : slots > ids.length ? ids.length === 1 ? 'Commencer seul, sans attendre' : `Commencer à ${ids.length}, sans attendre` : `Lancer la partie · ${ids.length} joueur${ids.length > 1 ? 's' : ''}`;
   } else {
     $('lobby-wait').textContent = coopMode()
       ? `En attente de l'hôte… Zombies en coopération (${DIFFICULTY[st.diff]?.name ?? 'Normal'}), ${Math.round(st.duration / 60)} min, ${st.hp} PV.`
@@ -815,7 +867,7 @@ $('btn-start').onclick = async () => {
   g.setSettings({ mode: $('set-mode').value, diff: $('set-diff').value, duration: +$('set-duration').value, zone: +$('set-zone').value, hp: +$('set-hp').value, hide: +$('set-hide').value });
   const team = isTeamMode(g.s) || isCoop(g.s);
   let center = null;
-  if (team || g.s.settings.zone > 0) {
+  if ((team || g.s.settings.zone > 0) && !onBuiltin(g.s)) {
     $('btn-start').disabled = true; $('btn-start').textContent = 'Position GPS…';
     center = await getPosition();
     if (!center && !team) $('lobby-error').textContent = 'GPS indisponible : la partie se joue sans zone.';
@@ -885,6 +937,8 @@ function syncArena() {
   local.arenaV = v;
   local.arena = state.arena ? decodeArena(state.arena) : null;
   local.spot = null;
+  const map = builtinMap(local.arena);
+  if (map) loadScenery(map).catch((err) => toast('Carte impossible à charger. Vérifie ta connexion et réessaie.', 5000) || console.error(err));
   zombieView?.setArena(local.arena);
   syncCrowd();
   if (state.phase === 'lobby') renderArenaBox();
@@ -920,13 +974,15 @@ function renderArenaBox() {
     ? `${arenaLabel(a)}.${host ? '' : ' Carte reçue de l\'hôte : tu n\'as rien à analyser.'}${a.kind === 'indoor' && !host ? ' Au début de la partie, place-toi à côté de l\'hôte.' : ''}`
     : host ? 'Facultatif : tu peux lancer la partie directement. Si tu analyses le lieu, les zombies contourneront les murs et les meubles, et les autres joueurs recevront ta carte.'
       : 'L\'hôte n\'a pas encore analysé le lieu. Tu n\'as rien à faire : sa carte te sera envoyée.';
-  $('btn-arena').classList.toggle('hidden', !host);
+  const map = builtinMap(a);
+  if (map) $('arena-status').textContent = `${map.name}. Rien à scanner : tout le monde part de l'entrée et marche au joystick.`;
+  $('btn-arena').classList.toggle('hidden', !host || !!map);
   $('btn-arena-text').textContent = a ? 'Changer de lieu' : 'Analyser le lieu ou choisir une carte';
   // Joueur à distance : possible seulement pour un invité, et quand l'hôte a une carte.
   const me = state?.players?.[myId()];
-  $('remote-row').classList.toggle('hidden', !a || host);
+  $('remote-row').classList.toggle('hidden', !a || host || !!map);
   $('in-remote').checked = !!me?.remote;
-  if (a && !host && me?.remote) $('arena-status').textContent = `${arenaLabel(a)}. Tu joues à distance : tu apparaîtras dans la carte de l'hôte, rien à analyser ni à aligner.`;
+  if (a && !map && !host && me?.remote) $('arena-status').textContent = `${arenaLabel(a)}. Tu joues à distance : tu apparaîtras dans la carte de l'hôte, rien à analyser ni à aligner.`;
 }
 $('in-remote').onchange = () => session?.send({ t: 'remote', on: $('in-remote').checked });
 
@@ -1198,6 +1254,7 @@ async function startGame() {
     local.map = local.remote ? builtinMap(local.arena) : null;
     zombieView.setVirtual(local.remote && !local.map);
     zombieView.setScenery(local.map?.scenery || null);
+    if (local.map && !local.map.scenery) { const map = local.map; toast(`${map.name}…`, 3000); loadScenery(map).then((sc) => { if (local.map === map) zombieView.setScenery(sc); }).catch(() => {}); }
     setTouchLook(!!local.map && controls.look === 'touch'); setVirtualHeading(local.map ? 0 : null);
     document.body.classList.toggle('builtin', !!local.map);
     document.body.classList.toggle('remote', local.remote);
@@ -1592,6 +1649,12 @@ function fmtTime(ms) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+// Équipiers : pseudo, vie, ou temps avant leur retour.
+function renderTeam(maxHp) {
+  const mates = coopMode() && state.settings.slots ? Object.entries(state.players).filter(([pid, q]) => pid !== myId() && !q.gone) : [];
+  const html = mates.map(([, q]) => `<li class="${q.alive ? q.hp < maxHp * 0.35 ? 'low' : '' : 'down'}"><i style="background:${css(q.color)}"></i><b>${esc(q.name)}</b><span>${q.alive ? Math.ceil(q.hp) : `${Math.max(0, Math.ceil((q.respawnAt - hostNow()) / 1000))} s`}</span></li>`).join('');
+  if (local.teamHtml !== html) { local.teamHtml = html; $('team').innerHTML = html; }
+}
 function renderHud() {
   const p = myPlayer(); if (!p || !local.inGame) return;
   const maxHp = state.settings.hp;
@@ -1599,6 +1662,7 @@ function renderHud() {
   $('hp-text').textContent = Math.ceil(p.hp);
   $('shield-fill').style.width = `${(p.shield / RULES.shieldMax) * 100}%`;
   $('heal-count').textContent = p.heals;
+  renderTeam(maxHp);
   $('btn-heal').classList.toggle('hidden', training);
   $('btn-radar').classList.toggle('hidden', training || coopMode());
   $('btn-base').classList.toggle('hidden', !coopMode());
@@ -1844,6 +1908,7 @@ function relMarks() {
   if (!coopMode() || !m) return [];
   const out = [];
   for (const z of state.zombies || []) if (!z.dead) out.push({ e: z.x - m.x, n: z.y - m.y, color: '#ff3b4e', big: z.kind === 'brute' || z.kind === 'boss' });
+  for (const [pid, p] of Object.entries(state.players)) if (local.map && pid !== myId() && !p.gone && p.alive && Number.isFinite(p.mx)) out.push({ e: p.mx - m.x, n: p.my - m.y, color: '#4aa8ff', big: true });
   for (const it of state.items || []) out.push({ e: it.x - m.x, n: it.y - m.y, color: css(ITEMS.kinds[it.kind]?.color || [255, 255, 255]), shape: 'square' });
   return out;
 }

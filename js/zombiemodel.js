@@ -56,7 +56,14 @@ function makeClips() {
       legL: [-b * 52 + c * 34, 0, -c * 10], shinL: [b * 92 - c * 62, 0, 0], footL: [c * 30, 0, 0], legR: [-b * 44 + c * 38, -6, c * 14], shinR: [b * 86 - c * 74, 0, 0], footR: [c * 30, 0, 0],
       armL: [mix(-66, -20, b), 0, 14 + c * 52], foreL: [-26 - a * 20 + c * 20, 0, 0], handL: [20, 0, 0], armR: [mix(-40, -30, b), 0, -12 - c * 66], foreR: [-42 + c * 10, 0, 0], handR: [20, 0, 0] };
   };
+  // Survivant (joueur) : buste droit, arme tenue à deux mains devant lui.
+  const aimArms = { armR: [-38, 6, 4], foreR: [-62, 34, 0], handR: [0, 0, 0], armL: [-62, -30, 0], foreL: [-26, -34, 0], handL: [0, 0, 0] };
+  const guard = (t) => ({ hips: [2, 0, 0], spine: [2, 0, 0], chest: [4 + S(t) * 1.4, 0, 0], neck: [0, 0, 0], head: [-2 + S(t, 0.3), S(t) * 5, 0], legL: [-9, 6, -4], shinL: [12, 0, 0], footL: [-3, 0, 0], legR: [8, -8, 4], shinR: [9, 0, 0], footR: [-6, 0, 0], ...aimArms });
+  const march = (t) => { const l = S(t), r = -l; return { ...guard(0), hips: [5, l * 5, l * 2], spine: [3, -l * 3, 0], chest: [5 + S(t * 2) * 1.2, -l * 2, 0], head: [-6, 0, 0],
+    legL: [-l * 27, 0, -1], shinL: [7 + Math.max(0, S(t, 0.3)) * 50, 0, 0], footL: [-3 + Math.max(0, -l) * 18, 0, 0], legR: [-r * 27, 0, 1], shinR: [7 + Math.max(0, S(t, 0.8)) * 50, 0, 0], footR: [-3 + Math.max(0, -r) * 18, 0, 0] }; };
   return [
+    clip('guard', 3.2, 16, guard, (t) => [0, ground(guard(t)), 0]),
+    clip('march', 0.72, 20, march, (t) => [0, ground(march(t)), 0]),
     clip('walk', 1.7, 24, (t) => gait(t, walkP), (t) => [S(t, 0.05) * 0.03, ground(gait(t, walkP)), 0]),
     clip('sprint', 1.12, 20, (t) => gait(t, runP), (t) => [S(t, 0.05) * 0.02, ground(gait(t, runP)) + Math.abs(S(t, 0.25)) * 0.02, 0]),
     clip('idle', 3.6, 24, idle, (t) => [S(t) * 0.015, ground(idle(t)), 0]),
@@ -66,7 +73,7 @@ function makeClips() {
 }
 
 // Vitesse au sol (m/s) à laquelle les pieds ne glissent pas, pour la taille 1.
-export const GAIT_SPEED = { walk: 0.62, sprint: 1.4 };
+export const GAIT_SPEED = { walk: 0.62, sprint: 1.4, march: 2.1 };
 
 // ---------- Chargement unique (jeu et cinématique) ----------
 let promise = null;
@@ -80,16 +87,39 @@ const LOOKS = {
   shirt: [0x6b6f63, 0x7d3a30, 0x35506b, 0x8b8374, 0x4c5a3a, 0x9a8a5c, 0x54435c], pants: [0x33383f, 0x4a4032, 0x2b3a4c, 0x55524a, 0x3a2f2a], skin: [[1, 1, 1], [0.86, 0.95, 0.88], [1.14, 1.02, 0.95], [0.92, 0.98, 1.12]],
   runner: { shirt: [0x5e2a24, 0x6e4a2c], pants: [0x26282c, 0x3b2222], skin: [[1.18, 0.86, 0.8]] },
   brute: { shirt: [0x2c3a48, 0x3b3f34], pants: [0x22262b, 0x2f2a24], skin: [[0.82, 0.95, 1.08]] },
+  survivor: { pants: [0x3a4038, 0x33383f, 0x4a4438], skin: [[0.78, 0.55, 0.4]] },
   boss: { shirt: [0x2a0d0b], pants: [0x17130f], skin: [[0.78, 0.5, 0.46]] },
 };
 // Largeur des os par type : [buste, bras, jambes, tête].
 const BUILD = { walker: [1, 1, 1, 1], runner: [0.9, 0.9, 0.92, 1], brute: [1.26, 1.32, 1.16, 0.86], boss: [1.34, 1.45, 1.2, 0.84] };
 const pick = (a, r) => a[Math.floor(r() * a.length) % a.length];
 
-export function dressZombie(root, kind = 'walker', rng = Math.random) {
+// Un joueur : même corps, propre et équipé (casque, lunettes, foulard, gilet, sac, arme), à la couleur de sa tenue.
+export function dressSurvivor(root, color, rng = Math.random) {
+  dressZombie(root, 'survivor', rng, color);
+  const mat = (c, r = 0.8, m = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
+  const add = (bone, geo, m, x, y, z, rx = 0) => { const b = root.getObjectByName(bone); if (!b) return; const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.x = rx; b.add(o); };
+  // Boîte aux coins arrondis.
+  const soft = (w, h, d, r) => { const g = new THREE.BoxGeometry(w, h, d, 6, 6, 6), P = g.attributes.position, v = new THREE.Vector3(), c = new THREE.Vector3(), H = [w / 2 - r, h / 2 - r, d / 2 - r];
+    for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); c.set(...[v.x, v.y, v.z].map((q, k) => Math.max(-H[k], Math.min(H[k], q)))); v.sub(c).setLength(r).add(c); P.setXYZ(i, v.x, v.y, v.z); }
+    g.computeVertexNormals(); return g; };
+  const dark = mat(0x23272a), olive = mat(0x4a5340), cloth = mat(color, 0.95), steel = mat(0x2c3034, 0.45, 0.5);
+  add('head', new THREE.SphereGeometry(0.142, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.6), olive, 0, 0.1, -0.012);
+  add('head', new THREE.BoxGeometry(0.17, 0.05, 0.05), mat(0x15181b, 0.15, 0.3), 0, 0.1, 0.1);
+  add('head', new THREE.CylinderGeometry(0.093, 0.075, 0.1, 14), cloth, 0, 0.02, 0.025);
+  add('chest', soft(0.34, 0.36, 0.27, 0.1), olive, 0, 0.07, 0.005);
+  for (const x of [-0.1, 0, 0.1]) add('chest', soft(0.085, 0.1, 0.05, 0.018), dark, x, -0.01, 0.145);
+  add('chest', soft(0.28, 0.4, 0.17, 0.07), dark, 0, 0.08, -0.2);
+  add('chest', soft(0.2, 0.14, 0.07, 0.03), cloth, 0, 0.02, -0.29);
+  const gun = new THREE.Group(), body = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.42), dark), barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.3, 8), steel), mag = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.15, 0.06), steel);
+  barrel.rotation.x = Math.PI / 2; barrel.position.z = 0.34; mag.position.set(0, -0.1, 0.06); gun.add(body, barrel, mag);
+  gun.position.set(-0.05, -0.02, 0.36); root.getObjectByName('chest')?.add(gun);
+}
+
+export function dressZombie(root, kind = 'walker', rng = Math.random, color = null) {
   const L = { ...LOOKS, ...(LOOKS[kind] || {}) }, build = BUILD[kind] || BUILD.walker, mats = [];
-  const u = { uShirt: { value: new THREE.Color(pick(L.shirt, rng)) }, uPants: { value: new THREE.Color(pick(L.pants, rng)) }, uSkin: { value: new THREE.Color(...pick(L.skin, rng)) },
-    uEye: { value: new THREE.Color(kind === 'boss' ? 0xff3010 : kind === 'runner' ? 0xffa030 : 0xf2e6a0) }, uGlow: { value: kind === 'boss' ? 2.2 : kind === 'runner' ? 0.9 : 0.35 } };
+  const u = { uClean: { value: kind === 'survivor' ? 1 : 0 }, uShirt: { value: color ? new THREE.Color(color) : new THREE.Color(pick(L.shirt, rng)) }, uPants: { value: new THREE.Color(pick(L.pants, rng)) }, uSkin: { value: new THREE.Color(...pick(L.skin, rng)) },
+    uEye: { value: new THREE.Color(kind === 'boss' ? 0xff3010 : kind === 'runner' ? 0xffa030 : 0xf2e6a0) }, uGlow: { value: kind === 'survivor' ? 0 : kind === 'boss' ? 2.2 : kind === 'runner' ? 0.9 : 0.35 } };
   root.traverse((o) => {
     if (o.isBone) {
       const w = o.name === 'chest' ? build[0] : 1;
@@ -106,13 +136,14 @@ export function dressZombie(root, kind = 'walker', rng = Math.random) {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest; varying float vReg;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n vRest = position; vReg = floor(color.a * 255.0 + 0.5);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vRest; varying float vReg; uniform vec3 uShirt, uPants, uSkin, uEye; uniform float uGlow; float zGrain;
+        varying vec3 vRest; varying float vReg; uniform vec3 uShirt, uPants, uSkin, uEye; uniform float uGlow, uClean; float zGrain;
         float zh(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
         float zn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(zh(i), zh(i + vec3(1,0,0)), f.x), mix(zh(i + vec3(0,1,0)), zh(i + vec3(1,1,0)), f.x), f.y),
                      mix(mix(zh(i + vec3(0,0,1)), zh(i + vec3(1,0,1)), f.x), mix(zh(i + vec3(0,1,1)), zh(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
         .replace('#include <color_fragment>', `
         vec3 zc = vColor.rgb * vColor.rgb; float zr = floor(vReg + 0.5);
+        if (uClean > 0.5 && zr < 2.5) zc = vec3(zr < 0.5 ? 0.62 : 0.42); // joueur : ni sang ni plaies
         float zb = zn(vRest * 26.0 + 40.0), zf = zn(vRest * 130.0 + 40.0);
         // Tissu : trame fine, taches ; peau : marbrures.
         if (zr > 0.5 && zr < 2.5) { zc *= zr < 1.5 ? uShirt * 1.9 : uPants * 1.9; zGrain = 0.72 + 0.34 * zf; zc *= zGrain * mix(0.62, 1.12, smoothstep(0.25, 0.65, zb)); }
