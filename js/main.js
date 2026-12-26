@@ -865,6 +865,18 @@ function ensureZombieView() {
 }
 
 // ---------- Carte du lieu (analysée par l'hôte, reçue par tous) ----------
+// Essai ?nav=recast : foule Recast/Detour côté hôte (js/nav.js). En cas d'échec, l'hôte garde son calcul A*.
+async function syncCrowd() {
+  const g = session?.isHost ? session.game : null, a = g?.arena;
+  if (params.get('nav') !== 'recast' || !g) return;
+  g.setCrowd(null);
+  if (!a) return;
+  try {
+    const crowd = await (await import('./nav.js')).createCrowdNav(a, { scaleOf: (k) => ZOMBIE.kinds[k]?.scale || 1 });
+    if (session?.game === g && g.arena === a) g.setCrowd(crowd); else crowd.destroy();
+  } catch (err) { console.warn('Recast indisponible, calcul A* conservé', err); }
+}
+
 function syncArena() {
   const v = state?.arenaV ?? 0;
   if (v === local.arenaV) return;
@@ -872,6 +884,7 @@ function syncArena() {
   local.arena = state.arena ? decodeArena(state.arena) : null;
   local.spot = null;
   zombieView?.setArena(local.arena);
+  syncCrowd();
   if (state.phase === 'lobby') renderArenaBox();
 }
 

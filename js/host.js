@@ -68,6 +68,7 @@ export class HostGame {
     this.spots = {};   // position dans un lieu fermé (sans GPS), en m sur la carte
     this.arena = null; // carte décodée
     this.nav = new Map(); // chemins des zombies
+    this.crowd = null;    // foule Recast (js/nav.js), facultative : remplace les chemins A*
     this.seen = {};
     this.nextSupply = 0;
     this.zid = 0;
@@ -77,7 +78,7 @@ export class HostGame {
     this.ztimer = setInterval(() => this.zTick(), ZOMBIE.tickMs);
   }
 
-  destroy() { clearInterval(this.timer); clearInterval(this.ztimer); }
+  destroy() { clearInterval(this.timer); clearInterval(this.ztimer); this.setCrowd(null); }
 
   push() {
     this.s.now = Date.now(); this.s.pos = this.pos;
@@ -545,6 +546,9 @@ export class HostGame {
   // ---------- Mode zombies (coopération) ----------
   diff() { return DIFFICULTY[this.s.settings.diff] || DIFFICULTY.normal; }
 
+  // Foule Recast prête (ou null pour revenir au calcul A*).
+  setCrowd(c) { if (this.crowd !== c) this.crowd?.destroy(); this.crowd = c; this.nav.clear(); }
+
   // Un seul joueur dans la partie : réglages SOLO.
   solo() { return Object.values(this.s.players).filter((p) => !p.gone).length === 1; }
 
@@ -709,6 +713,7 @@ export class HostGame {
       const walled = this.arena && bd <= ZOMBIE.attackRange && wallBetween(this.arena, z, best) !== null;
       if (bd > ZOMBIE.attackRange || walled) {
         const sp = def.speed * this.diff().speed;
+        if (this.crowd) { z.state = 'walk'; this.crowd.want(z, best, sp); continue; }
         // Vers le joueur, ou vers le prochain point du chemin qui contourne les obstacles.
         let goal = best, gd = bd;
         if (this.arena) {
@@ -728,6 +733,8 @@ export class HostGame {
         // Le premier coup part après un court élan : le joueur a le temps de réagir.
         if (z.state !== 'attack') z.lastAtk = Math.max(z.lastAtk, now - ZOMBIE.attackEvery + ZOMBIE.windup);
         z.vx = 0; z.vy = 0; z.state = 'attack';
+        // En foule, le premier rang avance encore un peu en frappant : il laisse la place aux suivants.
+        if (this.crowd && bd > ZOMBIE.attackRange * 0.6 && !walled) this.crowd.want(z, best, def.speed * this.diff().speed); else this.crowd?.hold(z);
         if (now - z.lastAtk >= ZOMBIE.attackEvery) {
           z.lastAtk = now;
           this.ev({ e: 'zattack', zid: z.id, victim: best.id });
@@ -736,6 +743,7 @@ export class HostGame {
         }
       }
     }
+    this.crowd?.step(s.zombies, dt);
     // Corps et objets expirés
     s.zombies = s.zombies.filter((z) => !z.dead || now - z.deadAt < ZOMBIE.corpseMs);
     if (this.nav.size > s.zombies.length) { const ids = new Set(s.zombies.map((z) => z.id)); for (const k of this.nav.keys()) if (!ids.has(k)) this.nav.delete(k); }
