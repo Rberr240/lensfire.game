@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HostGame } from '../js/host.js';
 import { encodeArena, decodeArena, walkable, findPath, clearPath, cellIndex, spawnPoint } from '../js/arena.js';
-import { MEDINA, mapArena, builtinMap } from '../js/maps.js';
+import { MEDINA, PORT, mapArena, builtinMap } from '../js/maps.js';
 import { ZOMBIE, BUILTIN } from '../js/config.js';
 
 const solo = () => {
@@ -76,4 +76,17 @@ test('un seul Colosse toutes les 5 vagues, en plus des autres, avec un objet gar
   assert.equal(g.s.items.length, 1);
   assert.ok(ZOMBIE.kinds.boss.hp > ZOMBIE.kinds.brute.hp);
   g.destroy();
+});
+
+test('port : toutes les cases sont reliées, apparitions à bonne distance, hangar et quai accessibles', () => {
+  const a = decodeArena(encodeArena(mapArena('port'))), k0 = cellIndex(a, PORT.spot.x, PORT.spot.y), seen = new Set([k0]), q = [k0];
+  assert.equal(builtinMap(a)?.id, 'port');
+  while (q.length) { const k = q.pop(); for (const n of [k - 1, k + 1, k - a.w, k + a.w]) if (a.grid[n] && !seen.has(n)) { seen.add(n); q.push(n); } }
+  assert.equal(seen.size, a.grid.reduce((n, v) => n + v, 0));
+  for (const [x, y] of [[18, -23], [22, -13], [0, 26], [-30.5, 0], [10, 17]]) assert.ok(walkable(a, x, y) && seen.has(cellIndex(a, x, y)), `libre en ${x}, ${y}`);
+  for (const p of [PORT.spot, { x: 18, y: -23 }, { x: 0, y: 26 }]) for (let i = 0; i < 20; i++) {
+    const c = spawnPoint(a, [p], Math.random, null, BUILTIN.spawnMax), d = Math.hypot(c.x - p.x, c.y - p.y); assert.ok(d >= 6 && d < 24, `${d}`);
+  }
+  for (const [x, y] of PORT.lamps) assert.ok(!PORT.blocks.some(([a0, b0, a1, b1]) => x > a0 && x < a1 && y > b0 && y < b1), 'lampe hors des murs');
+  for (const o of PORT.props) assert.ok(!PORT.blocks.some(([a0, b0, a1, b1]) => o.x + o.w / 2 > a0 + 0.03 && o.x - o.w / 2 < a1 - 0.03 && o.y + o.d / 2 > b0 + 0.03 && o.y - o.d / 2 < b1 - 0.03), `${o.k} hors des murs`);
 });

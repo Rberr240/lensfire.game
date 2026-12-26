@@ -837,6 +837,11 @@ body:not(.coop) #btn-ctl { display: none; }
 .play-cols .ctl-seg button { min-height: 46px; font-size: .95rem; }
 .map-card.on, .place.on { border-color: var(--toxic); box-shadow: 0 0 0 2px var(--toxic) inset, 0 0 18px rgba(155, 225, 93, .18); }
 .map-card.on::before { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; box-shadow: 0 0 0 2px var(--toxic) inset; }
+.map-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.map-row .map-card b { font-size: 1.15rem; }
+.map-row .map-card :is(b, small) { left: 12px; right: 12px; }
+.map-row .map-card::after { background: linear-gradient(0deg, rgba(8, 12, 20, .92), rgba(8, 12, 20, .05) 85%); transform: none; }
+.map-row .map-card small { font-size: .7rem; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .place-row { display: flex; gap: 10px; }
 .place { flex: 1; min-height: 58px; padding: 8px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .place b, .place small { display: block; }

@@ -330,7 +330,7 @@ $('btn-training').onclick = () => {
 // Zombies en solo : partie locale, sans réseau. On joue directement, sans rien analyser ;
 // le second bouton permet d'analyser son lieu ou de reprendre une carte enregistrée.
 // Menu « Jouer » : nombre de joueurs, puis lieu, puis difficulté. Les choix sont gardés dans le téléphone.
-const PLACES = { medina: 'btn-medina', here: 'btn-zombie-solo', maps: 'btn-solo-map' };
+const PLACES = { medina: 'btn-medina', port: 'btn-port', here: 'btn-zombie-solo', maps: 'btn-solo-map' };
 const pick = { n: 1, place: 'medina', diff: 'normal', ...store.get('play', {}) };
 if (!SQUADS[pick.n]) pick.n = 1; if (!PLACES[pick.place]) pick.place = 'medina'; if (!DIFFICULTY[pick.diff]) pick.diff = 'normal';
 function renderPlay() {
@@ -348,7 +348,7 @@ $('btn-play').onclick = () => { if (readName()) { renderPlay(); $('play-error').
 $('btn-play-back').onclick = () => show('home');
 $('btn-go').onclick = () => {
   if (pick.n > 1) return squadGame();
-  return pick.place === 'medina' ? builtinGame('medina') : soloGame(pick.place === 'maps');
+  return MAPS[pick.place] ? builtinGame(pick.place) : soloGame(pick.place === 'maps');
 };
 const soloSettings = () => ({ mode: 'zombie', hide: 5, duration: 600, hp: 100, diff: pick.diff });
 
@@ -383,11 +383,11 @@ async function squadGame() {
   goFullscreen(); loading('Création de la partie…');
   let s;
   try {
-    if (pick.place === 'medina') await loadScenery(MAPS.medina).catch((err) => { err.map = true; throw err; });
+    if (MAPS[pick.place]) await loadScenery(MAPS[pick.place]).catch((err) => { err.map = true; throw err; });
     s = await hostSession(name, me.color);
   } catch (err) { if (err.map) mapFailed(err); else { show('home'); $('home-error').textContent = netError(err); } return; }
   s.game.setSettings({ ...soloSettings(), slots: pick.n });
-  if (pick.place === 'medina') { s.send({ t: 'arena', arena: encodeArena(mapArena('medina')) }); s.send({ t: 'remote', on: true }); }
+  if (MAPS[pick.place]) { s.send({ t: 'arena', arena: encodeArena(mapArena(pick.place)) }); s.send({ t: 'remote', on: true }); }
   bindSession(s);
   $('set-mode').value = 'zombie'; $('set-duration').value = '600'; $('set-hp').value = '100'; $('set-hide').value = '5'; $('set-diff').value = pick.diff;
   sendMyOutfit(); enterLobby(s.game.s); onState(s.game.s);
@@ -581,6 +581,7 @@ const TESTS = [
   { k: 'commandes', t: 'Commandes et visée, 3 min', d: 'Dans la médina : marche au joystick, tourne la vue et tire en même temps ; recharge et change d\'arme sans lâcher le joystick. Bouton réglages en haut à gauche : essaie « Au doigt » puis « En bougeant le téléphone », et les trois niveaux d\'aide à la visée. Lesquels préfères-tu ? La vitesse du regard est bonne ?' },
   { k: 'duo', t: 'Duo dans la médina, 5 min', d: 'Accueil → « Jouer » → Duo → « Créer le duo », puis envoie le lien. Ton ami entre du premier coup ? Vous vous voyez marcher ? Trop facile ou trop dur à deux ?' },
   { k: 'medina', t: 'La médina, 5 min', d: 'Accueil → « Jouer » → « La médina ». Va jusqu\'à la fontaine, au souk couvert, aux cuves des tanneurs et à la grande porte. Le décor est beau, fluide ? On se repère ? Les zombies ne passent pas à travers les murs ? Dis si on garde ce style pour les autres cartes.' },
+  { k: 'port', t: 'Le port de Tanger, 5 min', d: 'Accueil → « Jouer » → « Le port ». Traverse les allées de conteneurs, entre dans le hangar, va sous le portique jusqu\'au quai. Le décor est beau, fluide ? On se repère ? Aucun zombie bloqué ?' },
   { k: 'boss', t: 'Colosse à la vague 5', d: 'Trop facile, trop dur ? Sa barre de vie est lisible ?' },
   { k: 'install', t: 'Installation et fluidité', d: 'Réglages → installe le jeu, relance-le depuis l\'icône. Active les FPS : combien dans la rue, combien dans la médina ?' },
   { k: 'lang', t: 'Langues', d: 'En bas de l\'accueil : الدارجة puis العربية. Note les phrases qui sonnent mal.' },
