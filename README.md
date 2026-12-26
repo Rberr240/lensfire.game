@@ -261,7 +261,8 @@ Choisis **Zombies · coopération** dans le salon (l'hôte peut lancer seul), ou
 - **Jouer sans scanner (v1.7.1).** « Zombies solo » démarre directement ; « Solo avec un scan ou une carte » ouvre l'analyse et « Mes cartes ». Dans le salon, l'analyse est facultative.
 - **Joueur seul (v1.7.1).** Réglages `SOLO` dans `js/config.js` : 2 zombies à la vague 1, devant le joueur, à 18–26 m, puis un arc de plus en plus large ; dégâts divisés par deux. Des flèches avec la distance montrent les zombies hors champ.
 - **Vertical et caméra (v1.7.1).** Le jeu se joue dans les deux sens (le champ de la caméra est recalculé). Un seul flux caméra est ouvert, partagé entre le salon, l'analyse et la partie, et coupé sur l'accueil.
-- **Ruelle de médina (v1.8).** Carte solo intégrée, en 3D plein écran : ni caméra, ni GPS, ni scan. Joystick pour marcher, doigt ou gyroscope pour regarder. Plan dans `js/maps.js`, décor dans `js/medina.js` (éclairage des lanternes calculé au chargement), textures CC0 dans `assets/maps/` (voir `CREDITS.md`).
+- **La médina (v1.8, agrandie en v2.0 : 56 × 72 m).** Ruelle d'entrée, place à la fontaine, souk couvert, cour des tanneurs, ruelles bleues, grande porte, minaret comme repère. Les rues cachées par les maisons ne sont pas dessinées. Carte solo intégrée, en 3D plein écran : ni caméra, ni GPS, ni scan. Joystick pour marcher, doigt ou gyroscope pour regarder. Plan dans `js/maps.js`, décor dans `js/medina.js` (éclairage des lanternes calculé au chargement), textures CC0 dans `assets/maps/` (voir `CREDITS.md`).
+- **Commandes et visée (v2.0, `js/controls.js`).** Chaque doigt garde son rôle (marche, regard, tir) et les boutons réagissent dès l'appui, même joystick tenu. Le joystick se pose sous le pouce gauche ; glisser depuis FEU ou Viser tourne la vue. Réglages (accueil ou bouton en jeu) : visée au doigt ou en bougeant le téléphone, aide à la visée aucune / légère / forte, vitesse du regard. L'aide ne s'applique qu'aux zombies visibles, jamais entre joueurs.
 - **Nouveaux zombies (v1.9).** Corps sculpté et articulé (genoux, coudes, mains), vêtements déchirés, peau et tenues variées, marche accordée à la vitesse réelle, griffure et chute. Le tir à la tête suit la vraie position de la tête.
 - **Colosse (v1.8).** Un boss toutes les 5 vagues (`ZOMBIE.bossEvery`), avec barre de vie et objet garanti.
 - **Son 3D (v1.8).** Les zombies s'entendent devant, derrière, à gauche ou à droite (HRTF, à écouter au casque).
@@ -284,7 +285,7 @@ Sur l'accueil, **Test dehors** ouvre un guide :
 
 1. **Vérifier mon téléphone** : HTTPS, caméra arrière, précision GPS, boussole, 3D, micro, vibrations, avec la solution en cas de problème.
 2. **Avant de sortir** : batterie, écouteurs, lieu dégagé, même réseau.
-3. **Liste de 18 tests** à cocher (jeu à la verticale, analyse d'un lieu fermé, carte enregistrée, joueur à distance, d'un lieu ouvert, invité sans scan, zombies et murs, zombies solo, coopération, XP, objets, base, histoire, chat/voix, sons, difficulté, battle royale, batterie) et une zone de remarques, gardées dans le téléphone.
+3. **Liste de tests** à cocher (jeu à la verticale, analyse d'un lieu fermé, carte enregistrée, joueur à distance, d'un lieu ouvert, invité sans scan, zombies et murs, zombies solo, coopération, XP, objets, base, histoire, chat/voix, sons, difficulté, battle royale, batterie) et une zone de remarques, gardées dans le téléphone.
 4. **Copier le rapport** : résultats + appareil + remarques, à coller dans un message.
 
 ## Sécurité et bon sens

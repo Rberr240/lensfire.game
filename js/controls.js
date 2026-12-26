@@ -105,7 +105,7 @@ export function bindTouch(o) {
   };
   const startJoy = (e) => {
     const r = joyEl.getBoundingClientRect(), R = r.width / 2, c = { x: r.left + R, y: r.top + R };
-    const near = Math.hypot(e.clientX - c.x, e.clientY - c.y) <= R;
+    const near = e.pointerType !== 'touch'; // à la souris, le joystick reste en place
     base = near ? c : { x: Math.max(R * 0.6, e.clientX), y: Math.min(stage.clientHeight - R * 0.6, e.clientY) };
     joyEl.style.translate = near ? '' : `${base.x - c.x}px ${base.y - c.y}px`;
     joyEl.classList.add('on'); setJoy(e);

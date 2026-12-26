@@ -533,7 +533,8 @@ const TESTS = [
   { k: 'walls', t: 'Zombies et murs', d: 'Les zombies contournent le canapé au lieu de le traverser ? Un zombie derrière un mur est caché ? Tirer sur un mur fait des étincelles et ne tue pas le zombie derrière ?' },
   { k: 'portrait', t: 'Jouer à la verticale', d: 'Rotation du téléphone verrouillée : tout est lisible, rien ne se chevauche, et les zombies restent bien placés dans l\'image ?' },
   { k: 'solo', t: 'Zombies solo, chacun 2 min', d: 'La partie démarre sans rien scanner ? Les 2 premiers zombies arrivent devant toi ? Les flèches t\'aident à trouver les autres ? Les zombies restent à peu près à leur place quand tu tournes sur toi ? Ils marchent vers toi ? Le bouton FEU les touche ?' },
-  { k: 'medina', t: 'Ruelle de médina, 5 min', d: 'Accueil → « Ruelle de médina ». Le décor est beau, fluide ? Joystick et regard au doigt faciles ? On se repère ? Les zombies ne passent pas à travers les murs ? Dis si on garde ce style pour les deux autres cartes.' },
+  { k: 'commandes', t: 'Commandes et visée, 3 min', d: 'Dans la médina : marche au joystick, tourne la vue et tire en même temps ; recharge et change d\'arme sans lâcher le joystick. Bouton réglages en haut à gauche : essaie « Au doigt » puis « En bougeant le téléphone », et les trois niveaux d\'aide à la visée. Lesquels préfères-tu ? La vitesse du regard est bonne ?' },
+  { k: 'medina', t: 'La médina, 5 min', d: 'Accueil → « La médina ». Va jusqu\'à la fontaine, au souk couvert, aux cuves des tanneurs et à la grande porte. Le décor est beau, fluide ? On se repère ? Les zombies ne passent pas à travers les murs ? Dis si on garde ce style pour les autres cartes.' },
   { k: 'boss', t: 'Colosse à la vague 5', d: 'Trop facile, trop dur ? Sa barre de vie est lisible ?' },
   { k: 'install', t: 'Installation et fluidité', d: 'Réglages → installe le jeu, relance-le depuis l\'icône. Active les FPS : combien dans la rue, combien dans la médina ?' },
   { k: 'lang', t: 'Langues', d: 'En bas de l\'accueil : الدارجة puis العربية. Note les phrases qui sonnent mal.' },
@@ -1832,7 +1833,7 @@ function arenaMap() {
   const a = local.arena, m = local.meLocal;
   if (!coopMode() || !a || !m) return {};
   return {
-    range: Math.max(6, Math.min(60, a.size * 0.7)),
+    range: Math.max(6, Math.min(local.map ? 20 : 60, a.size * 0.7)),
     area: { indoor: a.kind === 'indoor', poly: a.poly.map(([x, y]) => [x - m.x, y - m.y]), obs: a.obs.map((o) => ({ e: o.x - m.x, n: o.y - m.y, w: o.w, d: o.d, r: o.r, tall: o.h >= 1.2 })) },
   };
 }

@@ -81,7 +81,7 @@ test('médina : 12 zombies lents rejoignent le joueur, aucun ne se fige contre u
         const p = randomWalkable(a, rng);
         if (Math.hypot(p.x - me.x, p.y - me.y) > 12 && zs.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > 0.8)) zs.push(zombie(zs.length, p, zs.length < 2 ? 'brute' : 'walker'));
       }
-      for (let t = 0; t < 120; t += 0.25) {
+      for (let t = 0; t < 260; t += 0.25) { // jusqu'à 90 m de chemin à 0,56 m/s
         for (const z of zs) if (Math.hypot(z.x - me.x, z.y - me.y) > 1.5) nav.want(z, me, 0.56); else nav.hold(z);
         nav.step(zs, 0.25);
       }

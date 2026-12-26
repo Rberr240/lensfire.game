@@ -313,9 +313,10 @@ export function randomWalkable(a, rng = Math.random, filter = null, tries = 80) 
  * Point d'apparition d'un zombie : dans la zone, assez loin des joueurs, de préférence caché
  * derrière un obstacle (ou hors de la pièce de vue), sinon le plus loin possible.
  */
+// far : distance idéale au plus (m) ; sur une grande carte, les zombies n'apparaissent pas à l'autre bout.
 // front { x, y, h, arc } : préfère un point visible devant ce joueur (cap h, demi-angle arc, degrés).
-export function spawnPoint(a, players, rng = Math.random, front = null) {
-  const minD = Math.min(6, Math.max(1.5, a.size * 0.3)), maxD = Math.max(minD + 2, Math.min(30, a.size));
+export function spawnPoint(a, players, rng = Math.random, front = null, far = 30) {
+  const minD = Math.min(6, Math.max(1.5, a.size * 0.3)), maxD = Math.max(minD + 2, Math.min(far, a.size));
   let best = null, bs = -Infinity;
   for (let t = 0; t < (front ? 200 : 60); t++) {
     const c = randomWalkable(a, rng, null, 20);

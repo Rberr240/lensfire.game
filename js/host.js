@@ -661,7 +661,7 @@ export class HostGame {
     const ang = arc ? (h + (Math.random() * 2 - 1) * arc) * Math.PI / 180 : Math.random() * Math.PI * 2;
     const r = spawnMin + Math.random() * (spawnMax - spawnMin);
     // Sur la carte du lieu : dans la zone, loin des joueurs, caché derrière un obstacle si possible.
-    const at = this.arena ? spawnPoint(this.arena, alive.map((id) => this.local(id)), Math.random, arc ? { ...near, h, arc } : null) : { x: near.x + Math.sin(ang) * r, y: near.y + Math.cos(ang) * r };
+    const at = this.arena ? spawnPoint(this.arena, alive.map((id) => this.local(id)), Math.random, arc ? { ...near, h, arc } : null, isBuiltin(this.arena) ? BUILTIN.spawnMax : undefined) : { x: near.x + Math.sin(ang) * r, y: near.y + Math.cos(ang) * r };
     const w = s.wave;
     const roll = Math.random();
     const kind = this.bossDue ? 'boss' : w >= 5 && roll < 0.15 ? 'brute' : w >= 3 && roll < 0.4 ? 'runner' : 'walker';

@@ -376,6 +376,7 @@ export function createZombieView(canvas) {
       arenaGroup.position.set(-me.x, 0, me.y);
       arenaGroup.updateMatrixWorld(true);
       if (scenery) {
+        scenery.cull?.(me.x, me.y, low ? 30 : 46);
         const near = [...scenery.lamps].sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y));
         lampLights.forEach((l, i) => l.position.set(near[i].x - me.x, near[i].h, me.y - near[i].y));
       }
