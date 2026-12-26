@@ -922,7 +922,7 @@ function ensureZombieView() {
 // Foule Recast/Detour côté hôte (js/nav.js), sauf avec ?nav=astar. En cas d'échec, l'hôte garde son calcul A*.
 async function syncCrowd() {
   const g = session?.isHost ? session.game : null, a = g?.arena;
-  if (params.get('nav') === 'astar' || !g) return;
+  if (params.get('nav') === 'astar' || !g?.setCrowd) return; // (les pages ?demo= n'ont pas de vraie partie)
   g.setCrowd(null);
   if (!a) return;
   try {
