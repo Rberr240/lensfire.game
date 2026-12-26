@@ -186,7 +186,7 @@ input:focus, select:focus { border-color: var(--accent); }
 }
 
 /* ================= Vue de jeu ================= */
-#stage { position: fixed; inset: 0; background: #000; overflow: hidden; z-index: 1; touch-action: none; }
+#stage { -webkit-touch-callout: none; position: fixed; inset: 0; background: #000; overflow: hidden; z-index: 1; touch-action: none; }
 #view { position: absolute; inset: 0; transform-origin: 50% 50%; transition: transform .16s ease-out; }
 #video, #overlay, #demo-bg { position: absolute; inset: 0; width: 100%; height: 100%; }
 #video, #demo-bg { object-fit: cover; }
@@ -807,3 +807,22 @@ html[data-rtl] :is(#toast, #tap-hint, #hud-top, #objective, #mission) { unicode-
 html[data-rtl] #in-code, html[data-rtl] #room-code { direction: ltr; }
 html[data-rtl] .shell.home .brand h1.logo { line-height: 1.25; }
 html[data-rtl] h2, html[data-rtl] .btn.big { line-height: 1.3; }
+
+/* Commandes : joystick qui se pose sous le pouce, réglages de visée */
+.joy { opacity: .75; }
+.joy.on { opacity: 1; border-color: rgba(198, 255, 122, .8); }
+.joy.on i { transition: none; }
+#hud-buttons .hud-btn { position: relative; touch-action: none; }
+#hud-buttons .hud-btn::before { content: ""; position: absolute; inset: -5px; border-radius: 50%; }
+#btn-fire.down { filter: brightness(1.35); }
+#btn-chat.hidden ~ #btn-ctl { left: calc(12px + var(--safe-l)); top: calc(54px + var(--safe-t)); }
+#btn-ctl { left: calc(54px + var(--safe-l)); top: calc(10px + var(--safe-t)); opacity: .8; }
+body:not(.coop) #btn-ctl { display: none; }
+.ctl { display: flex; flex-direction: column; gap: 12px; }
+.ctl-row { display: flex; flex-direction: column; gap: 6px; font-size: .82rem; font-weight: 600; color: var(--muted); text-align: left; }
+.ctl-seg { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(0, 0, 0, .35); border: 1px solid var(--line); }
+.ctl-seg button { flex: 1; min-height: 40px; padding: 4px 8px; border: 0; border-radius: 9px; background: none; color: var(--text); font: 700 .8rem/1.15 inherit; font-family: inherit; cursor: pointer; }
+.ctl-seg button.on { background: var(--toxic); color: #10160b; }
+.ctl-row input[type=range] { width: 100%; min-height: 32px; padding: 0; accent-color: var(--toxic); }
+.ctl-panel { position: absolute; z-index: 14; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, 90vw); max-height: 92%; overflow: auto; padding: 16px; border-radius: 18px; background: rgba(10, 11, 13, .94); border: 1px solid rgba(155, 225, 93, .35); display: flex; flex-direction: column; gap: 12px; touch-action: pan-y; }
+.ctl-panel > b { font: 400 1.4rem/1 var(--display); letter-spacing: .04em; text-transform: uppercase; color: var(--toxic); }

@@ -436,7 +436,7 @@ export function createZombieView(canvas) {
         const vis = p.z < 1 && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.1;
         // Caché derrière un mur ou un grand meuble de la carte du lieu.
         const hidden = !!arena && !zs.dead && wallBetween(arena, me, z.pos) !== null;
-        lastZombies.push({ id: zs.id, sx: (p.x + 1) / 2 * W, sy: (1 - p.y) / 2 * H, vis: vis && !hidden, hidden, dist, hp: zs.hp / zs.max, dead: zs.dead, kind: zs.kind, holder: z.holder, head: z.head, scale: z.scale });
+        lastZombies.push({ id: zs.id, x: z.pos.x, y: z.pos.y, sx: (p.x + 1) / 2 * W, sy: (1 - p.y) / 2 * H, vis: vis && !hidden, hidden, dist, hp: zs.hp / zs.max, dead: zs.dead, kind: zs.kind, holder: z.holder, head: z.head, scale: z.scale });
       }
       for (const [id, z] of zMap) {
         if (seen.has(id)) continue;

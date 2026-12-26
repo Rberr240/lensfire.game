@@ -9,11 +9,15 @@ let manual = false;  // vue tournée au doigt (pas de capteur)
 let relative = false; // cap relatif (pas aligné sur le nord)
 let offset = 0;       // cartes intégrées : la rue est « devant » quel que soit le nord, et le doigt tourne la vue
 let free = false;     // vue tournée au doigt même avec un capteur
+let touch = false;    // carte intégrée, visée au doigt : le capteur est ignoré
+let pitchOff = 0;     // carte intégrée : l'horizon est là où le joueur tient son téléphone
+let rebase = false;   // premier relevé du capteur : garder la direction affichée
 let lastAbs = 0;      // dernier événement d'orientation absolue reçu
 
 const RAD = Math.PI / 180;
 
 function onOrientation(e) {
+  if (touch) return;
   let alpha;
   if (typeof e.webkitCompassHeading === 'number') alpha = 360 - e.webkitCompassHeading; // iPhone
   else if (e.absolute && e.alpha != null) { alpha = e.alpha; relative = false; }        // Android
@@ -24,7 +28,7 @@ function onOrientation(e) {
   // Composante verticale de l'axe Z de l'appareil : la caméra arrière regarde
   // vers -Z, donc son élévation vaut asin(-cos(b)·cos(g)).
   const el = Math.asin(Math.max(-1, Math.min(1, -Math.cos(b) * Math.cos(g)))) / RAD;
-  pitch += (el - pitch) * 0.3;
+  if (rebase || manual) pitch = el; else pitch += (el - pitch) * 0.3;
   // Axe Z de l'appareil (sortant de l'écran) exprimé dans le repère est/nord/haut.
   const zx = Math.cos(a) * Math.sin(g) + Math.sin(a) * Math.sin(b) * Math.cos(g);
   const zy = Math.sin(a) * Math.sin(g) - Math.cos(a) * Math.sin(b) * Math.cos(g);
@@ -32,7 +36,13 @@ function onOrientation(e) {
   const east = -zx, north = -zy;
   if (Math.hypot(east, north) < 0.25) return; // téléphone à plat : cap indéfini
   const h = (Math.atan2(east, north) / RAD + 360) % 360;
-  if (manual) { manual = false; heading = null; }
+  if (free && (rebase || manual || heading === null)) {
+    // Carte intégrée : la vue ne saute pas quand le capteur prend le relais.
+    const view = ((heading ?? 0) + offset + 720) % 360;
+    offset = (view - h + 720) % 360; pitchOff = -el; heading = h;
+  }
+  rebase = false;
+  if (manual) { manual = false; if (!free) heading = null; }
   if (heading === null) heading = h;
   else {
     const d = ((h - heading + 540) % 360) - 180; // lissage sur le plus court chemin
@@ -53,7 +63,7 @@ export function initCompass() {
   try {
     const D = window.DeviceOrientationEvent;
     if (D && typeof D.requestPermission === 'function') {
-      D.requestPermission().then((r) => { if (r === 'granted') listen(); }).catch(() => {});
+      D.requestPermission().then((r) => { if (r === 'granted') listen(); else started = false; }).catch(() => { started = false; }); // refus : on pourra redemander
     } else if (D) listen();
   } catch { /* pas de boussole */ }
 }
@@ -65,18 +75,27 @@ export function getHeading() {
 
 // Carte intégrée : le cap actuel devient `h` (null : retour à la vraie boussole).
 export function setVirtualHeading(h) {
-  free = h !== null; offset = 0;
+  free = h !== null; offset = 0; pitchOff = 0;
+  if (h === null) { if (touch) { touch = false; heading = null; pitch = 0; manual = false; stamp = 0; } return; }
+  if (touch) { heading = h; pitch = 0; } else pitchOff = getHeading() === null ? 0 : -pitch;
   if (h !== null) offset = ((h - (getHeading() ?? 0)) % 360 + 360) % 360;
+}
+
+// Carte intégrée : visée au doigt (true, capteur ignoré) ou en bougeant le téléphone (false).
+export function setTouchLook(on) {
+  if (touch === !!on) return;
+  if (on) { heading = getHeading() ?? 0; pitch = getPitch(); offset = 0; pitchOff = 0; manual = true; stamp = Infinity; touch = true; }
+  else { touch = false; rebase = true; }
 }
 
 // Inclinaison actuelle de la caméra en degrés (0 = horizon, + = vers le ciel).
 export function getPitch() {
-  return getHeading() === null ? 0 : pitch;
+  return getHeading() === null ? 0 : Math.max(-80, Math.min(80, pitch + pitchOff));
 }
 
 // Mode démo : cap fixe, sans capteur.
 export function fakeHeading(h, p = 0) {
-  heading = h; pitch = p; stamp = Infinity; manual = false;
+  heading = h; pitch = p; pitchOff = 0; stamp = Infinity; manual = false;
 }
 
 // true si le capteur d'orientation répond (vraie boussole ou cap relatif).
@@ -88,7 +107,7 @@ export function isRelative() { return relative; }
 
 // Sans capteur : on tourne la vue en faisant glisser le doigt (degrés).
 export function nudgeHeading(dh, dp) {
-  if (sensorLive()) { if (free) offset = ((offset + dh) % 360 + 360) % 360; return; }
+  if (sensorLive()) { if (free) { offset = ((offset + dh) % 360 + 360) % 360; pitchOff = Math.max(-90, Math.min(90, pitchOff + dp)); } return; }
   if (!manual) { manual = true; heading = heading ?? 0; pitch = 0; }
   heading = ((heading + dh) % 360 + 360) % 360;
   pitch = Math.max(-35, Math.min(35, pitch + dp));

@@ -6,7 +6,8 @@ import { unlockAudio, play, buzz } from './audio.js';
 import { initVision, visionReady, detect, hitTest, scanOutfit, voteIdentity } from './vision.js';
 import { hostSession, joinSession, normCode, localSession } from './net.js';
 import { distanceM, bearingDeg, zoneRadius, isTeamMode, isCoop, toLocal } from './host.js';
-import { setVirtualHeading, initCompass, getHeading, getPitch, sensorLive, nudgeHeading } from './compass.js';
+import { setVirtualHeading, initCompass, getHeading, getPitch, sensorLive, nudgeHeading, setTouchLook } from './compass.js';
+import { ASSIST, LOOK_MODES, SNAP, cleanControls, pickTarget, snapTarget, pullStep, lookGain, press, bindTouch } from './controls.js';
 import { createZombieView } from './zombies3d.js';
 import { attachVoice, detachVoice, startMic, setMuted, syncVoice, resumeAudio, status as voiceStatus } from './voice.js';
 import { createWeaponView } from './weapon3d.js';
@@ -1196,11 +1197,11 @@ async function startGame() {
     local.map = local.remote ? builtinMap(local.arena) : null;
     zombieView.setVirtual(local.remote && !local.map);
     zombieView.setScenery(local.map?.scenery || null);
-    setVirtualHeading(local.map ? 0 : null);
+    setTouchLook(!!local.map && controls.look === 'touch'); setVirtualHeading(local.map ? 0 : null);
     document.body.classList.toggle('builtin', !!local.map);
     document.body.classList.toggle('remote', local.remote);
     $('joy').classList.toggle('hidden', !local.remote);
-    $('tap-hint').textContent = local.remote ? local.map ? 'Joystick pour marcher · glisse le doigt ou tourne le téléphone pour regarder' : 'Joystick pour bouger · tourne le téléphone pour regarder' : 'Bouton FEU ou touche l\'écran pour tirer';
+    $('tap-hint').textContent = local.remote ? local.map ? controls.look === 'gyro' ? 'Joystick pour marcher · bouge le téléphone pour viser' : 'Joystick à gauche · glisse le doigt à droite pour viser' : 'Joystick pour bouger · tourne le téléphone pour regarder' : 'Bouton FEU ou touche l\'écran pour tirer';
     $('align-box').classList.toggle('hidden', !(local.arena?.kind === 'indoor' && !session?.isHost && !local.spot && !local.remote));
     profile.games++; saveProfile();
     local.run = { zk: 0, hs: 0, mis: 0, shots: 0, hits: 0, t0: Date.now() };
@@ -1245,6 +1246,7 @@ async function startGame() {
 
 function leaveGame() {
   if (!local.inGame) return;
+  touches.release(); $('ctl-panel').classList.add('hidden');
   local.inGame = false; local.firing = false;
   $('align-box').classList.add('hidden');
   $('joy').classList.add('hidden'); document.body.classList.remove('remote');
@@ -1417,7 +1419,10 @@ function frameToNdc(fx, fy) {
 
 function fireAtZombies(fx, fy, k, w) {
   if (!zombieView) return;
-  const hit = zombieView.raycast(...frameToNdc(fx, fy), { items: false });
+  let hit = zombieView.raycast(...frameToNdc(fx, fy), { items: false });
+  // Aide à la visée : un tir qui frôle un zombie visible le touche au corps.
+  const near = ASSIST[controls.assist].shot;
+  if (near && hit?.type !== 'zombie' && aimTarget && aimTarget.gap <= near) hit = { type: 'zombie', id: aimTarget.z.id, head: false };
   if (!hit) return;
   if (hit.type === 'wall') { zombieView.impact(hit.point); play('ricochet'); return; }
   const head = hit.head;
@@ -1452,53 +1457,98 @@ function fireShotgun(vw, vh, spread, k, w) {
   if (per.size) { const head = [...per.values()].some((x) => x.head); flashHit(head ? 'head' : ''); play('zhit'); if (head) play('head'); }
 }
 
-// Tir : toucher l'écran n'importe où (hors boutons). Rester appuyé = tir auto.
+// ---------- Commandes tactiles ----------
 const stage = $('stage');
 // Sans boussole (mode zombies) : glisser le doigt tourne la vue, un toucher bref tire.
 const dragLook = () => coopMode() && local.inGame && (!sensorLive() || !!local.map);
-let drag = null;
-stage.addEventListener('pointerdown', (e) => {
-  if (e.target.closest('button, input, form, #chat-box, #joy')) return;
-  e.preventDefault();
-  unlockAudio();
-  if (dragLook()) { drag = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId }; return; }
-  local.firing = true; tryFire();
+const aimables = () => (state?.zombies || []).filter((z) => !z.dead).map((z) => {
+  const s = local.zscreen.find((q) => q.id === z.id);
+  return { id: z.id, x: s?.x ?? z.x, y: s?.y ?? z.y, scale: ZOMBIE.kinds[z.kind]?.scale || 1, hidden: !s || s.hidden };
 });
-stage.addEventListener('pointermove', (e) => {
-  if (!drag || e.pointerId !== drag.id) return;
-  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  if (!drag.moved && Math.hypot(dx, dy) < 10) return;
-  drag.moved = true; drag.x = e.clientX; drag.y = e.clientY;
-  // Carte intégrée : le doigt est le seul moyen de se retourner, un balayage fait un demi-tour.
-  const degPerPx = local.map ? 180 / Math.min(480, stage.clientWidth || 480) : camHfov() / Math.max(1, stage.clientWidth);
-  nudgeHeading(-dx * degPerPx, dy * degPerPx);
+let aimTarget = null, snap = null;
+const touches = bindTouch({
+  stage, joyEl: $('joy'), fireBtn: $('btn-fire'), aimBtn: $('btn-aim'), unlock: unlockAudio,
+  canLook: dragLook, hasJoy: () => local.inGame && local.remote,
+  joy: (x, y) => { local.joy = { x, y }; },
+  fire: (on) => { const was = local.firing; local.firing = on && local.inGame; if (local.firing && !was) tryFire(); },
+  tap: () => tryFire(),
+  look: (dx, dy, v) => {
+    snap = null;
+    const zoom = local.aiming ? WEAPONS[local.weapon].zoom : 1;
+    // Caméra réelle : l'image suit exactement le doigt. Carte : vitesse progressive et réglable.
+    let g = local.map || local.remote ? lookGain(v, stage.clientWidth, controls.sens, zoom) : camHfov() / Math.max(1, stage.clientWidth);
+    if (aimTarget && aimTarget.gap === 0) g *= ASSIST[controls.assist].slow ?? 1;
+    nudgeHeading(-dx * g, dy * g);
+  },
 });
-for (const evName of ['pointerup', 'pointercancel', 'pointerleave']) {
-  stage.addEventListener(evName, (e) => {
-    if (drag && evName === 'pointerup' && !drag.moved) tryFire();
-    drag = null; local.firing = false;
-  });
-}
-stage.addEventListener('contextmenu', (e) => e.preventDefault());
 
-// Bouton de tir dédié (appui long = rafale avec le fusil).
-const fireBtn = $('btn-fire');
-fireBtn.addEventListener('pointerdown', (e) => {
-  e.preventDefault(); e.stopPropagation();
-  unlockAudio();
-  try { fireBtn.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-  fireBtn.classList.add('down');
-  local.firing = true; tryFire();
-});
-for (const evName of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  fireBtn.addEventListener(evName, () => { fireBtn.classList.remove('down'); local.firing = false; });
+// Aide à la visée, à chaque image. Sur une carte elle tourne un peu la vue ;
+// avec la vraie caméra la vue est celle du téléphone, seul le tir est aidé.
+function assistFrame(dt, now) {
+  aimTarget = null;
+  if (!canPlay() || !local.meLocal) { snap = null; return; }
+  const L = ASSIST[controls.assist], h = getHeading() ?? 0, p = getPitch();
+  if (L.cone) aimTarget = pickTarget(aimables(), local.meLocal, h, p, L.cone);
+  if (!local.map) return;
+  if (snap) {
+    const t = aimables().find((z) => z.id === snap.id), left = snap.until - now;
+    const e = t && !t.hidden && pickTarget([t], local.meLocal, h, p, 180);
+    if (!e || left <= 0) { snap = null; return; }
+    const k = Math.min(1, dt * 1000 / Math.max(16, left)); nudgeHeading(e.yaw * k, e.pitch * k);
+    return;
+  }
+  // Seulement quand le joueur agit : la vue ne bouge jamais toute seule.
+  if (aimTarget && (local.firing || local.aiming || touches.looking() || local.joy.x || local.joy.y)) {
+    const s = pullStep(aimTarget, controls.assist, dt); if (s.yaw || s.pitch) nudgeHeading(s.yaw, s.pitch);
+  }
 }
-fireBtn.addEventListener('contextmenu', (e) => e.preventDefault());
 
-$('btn-pick').onclick = () => {
+function toggleAim() {
+  if (local.reloading && WEAPONS[local.weapon].scope) return;
+  local.aiming = !local.aiming; applyAim();
+  if (!local.aiming || !local.map || !canPlay() || !ASSIST[controls.assist].cone) return;
+  const t = snapTarget(aimables(), local.meLocal, getHeading() ?? 0);
+  if (t) snap = { id: t.z.id, until: performance.now() + SNAP.ms };
+}
+
+// ---------- Réglages de visée (écran Réglages et bouton en jeu) ----------
+let controls = cleanControls(store.get('controls', null));
+function setControls(c) {
+  const before = controls.look;
+  controls = cleanControls({ ...controls, ...c }); store.set('controls', controls);
+  if (controls.look === 'gyro' && before !== 'gyro') initCompass(); // iPhone : demande l'autorisation
+  if (local.map) {
+    setTouchLook(controls.look === 'touch');
+    if (controls.look === 'gyro' && before !== 'gyro') {
+      setTimeout(() => {
+        if (!local.map || controls.look !== 'gyro' || sensorLive()) return;
+        toast('Capteur de mouvement indisponible : la visée reste au doigt.', 3500); setControls({ look: 'touch' });
+      }, 2500);
+    }
+  }
+  renderControls();
+}
+function renderControls() {
+  for (const box of document.querySelectorAll('.ctl')) {
+    if (!box.firstChild) {
+      const seg = (k, title, opts) => `<div class="ctl-row"><span>${title}</span><div class="ctl-seg" role="group" aria-label="${title}">${Object.entries(opts).map(([v, n]) => `<button type="button" data-k="${k}" data-v="${v}">${n.name || n}</button>`).join('')}</div></div>`;
+      box.innerHTML = `${seg('look', 'Visée sur les cartes', LOOK_MODES)}${seg('assist', 'Aide à la visée', ASSIST)}
+        <label class="ctl-row"><span>Vitesse du regard au doigt</span><input type="range" min="0.4" max="2" step="0.1" data-k="sens"></label>`;
+      box.querySelectorAll('button').forEach((b) => { b.onclick = () => setControls({ [b.dataset.k]: b.dataset.v }); });
+      box.querySelector('input').oninput = (e) => setControls({ sens: +e.target.value });
+    }
+    box.querySelectorAll('button').forEach((b) => { const on = controls[b.dataset.k] === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    box.querySelector('input').value = controls.sens;
+  }
+}
+renderControls();
+press($('btn-ctl'), () => { $('ctl-panel').classList.toggle('hidden'); });
+$('btn-ctl-close').onclick = () => $('ctl-panel').classList.add('hidden');
+
+press($('btn-pick'), () => {
   if (!canPlay() || !local.aimItem) return;
   session?.send({ t: 'pick', item: local.aimItem.id });
-};
+});
 
 $('btn-base').onclick = async () => {
   if (!local.inGame) return;
@@ -1508,17 +1558,17 @@ $('btn-base').onclick = async () => {
   toast(d === null ? 'Base posée · GPS en attente' : `Ta base est à ${d} m · suis la flèche`, 2000);
 };
 
-$('btn-reload').onclick = startReload;
-$('btn-switch').onclick = switchWeapon;
-$('btn-aim').onclick = () => { if (local.reloading && WEAPONS[local.weapon].scope) return; local.aiming = !local.aiming; applyAim(); };
-$('btn-radar').onclick = () => {
+press($('btn-reload'), startReload);
+press($('btn-switch'), switchWeapon);
+press($('btn-aim'), toggleAim);
+press($('btn-radar'), () => {
   const p = myPlayer();
   if (!canPlay() || training) return;
   if (radarLeft() > 0) return;
   if (!(p.radar > 0)) return toast('Plus de radar. Élimine un joueur ou attends le ravitaillement.', 1600);
   if (!myPos) return toast('GPS indisponible : le radar a besoin de ta position.', 1600);
   session.send({ t: 'radar' });
-};
+});
 
 // Fraction restante du scan radar en cours (0 = aucun).
 function radarLeft() {
@@ -1527,13 +1577,13 @@ function radarLeft() {
   return Math.max(0, Math.min(1, (p.radarUntil - hostNow()) / RULES.radarTime));
 }
 
-$('btn-heal').onclick = () => {
+press($('btn-heal'), () => {
   const p = myPlayer();
   if (!canPlay() || training || local.healStart) return;
   if (p.heals <= 0) return toast('Plus de kit de soin.', 1200);
   if (p.hp >= state.settings.hp) return toast('Tu as déjà tous tes PV.', 1200);
   local.healStart = performance.now();
-};
+});
 
 // ---------- HUD ----------
 function fmtTime(ms) {
@@ -1840,25 +1890,6 @@ function keyJoy() {
   const k = (...n) => n.some((x) => keysDown.has(x));
   return { x: (k('d', 'arrowright') ? 1 : 0) - (k('q', 'a', 'arrowleft') ? 1 : 0), y: (k('z', 'w', 'arrowup') ? 1 : 0) - (k('s', 'arrowdown') ? 1 : 0) };
 }
-// Joystick tactile.
-(() => {
-  const el = $('joy'), knob = el.querySelector('i');
-  let pid = null;
-  const set = (e) => {
-    const r = el.getBoundingClientRect(), R = r.width / 2;
-    let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R;
-    const d = Math.hypot(x, y); if (d > 1) { x /= d; y /= d; }
-    local.joy = { x, y: -y };
-    knob.style.transform = `translate(${x * R * 0.55}px, ${y * R * 0.55}px)`;
-  };
-  const stop = () => { pid = null; local.joy = { x: 0, y: 0 }; knob.style.transform = ''; };
-  el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); pid = e.pointerId; el.setPointerCapture(pid); set(e); });
-  el.addEventListener('pointermove', (e) => { if (e.pointerId === pid) { e.stopPropagation(); set(e); } });
-  el.addEventListener('pointerup', (e) => { if (e.pointerId === pid) { e.stopPropagation(); stop(); } });
-  el.addEventListener('pointercancel', stop);
-  for (const t of ['touchstart', 'touchmove', 'click']) el.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
-})();
-
 function updateMeLocal(dt) {
   const a = local.arena;
   if (local.remote && a) { local.meLocal = { ...remoteStep(dt) }; return; }
@@ -1872,7 +1903,7 @@ function updateMeLocal(dt) {
 
 function coopFrame(now) {
   const dt = Math.min(0.1, (now - (local.lastCoop || now)) / 1000); local.lastCoop = now;
-  updateMeLocal(dt);
+  updateMeLocal(dt); assistFrame(dt, now);
   const m = local.meLocal;
   const bases = [];
   for (const [pid, p] of Object.entries(state.players)) {
