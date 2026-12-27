@@ -80,6 +80,27 @@ export class HostGame {
 
   destroy() { clearInterval(this.timer); clearInterval(this.ztimer); this.setCrowd(null); }
 
+  // Partie solo : tout s'arrête pendant un appel ou un changement d'application.
+  pause() {
+    if (this.pausedAt) return;
+    this.pausedAt = Date.now(); clearInterval(this.timer); clearInterval(this.ztimer);
+  }
+
+  // Reprise : toutes les échéances sont décalées de la durée de la pause. Renvoie cette durée (ms).
+  resume() {
+    if (!this.pausedAt) return 0;
+    const s = this.s, d = Date.now() - this.pausedAt; this.pausedAt = 0;
+    const shift = (o, ...keys) => { for (const k of keys) if (o[k]) o[k] += d; };
+    shift(s, 't0', 'endAt', 'stormAt'); shift(this, 'nextSupply', 'nextWave', 'nextSpawn', 'nextGround');
+    for (const z of s.zombies) shift(z, 'lastAtk', 'deadAt', 'born');
+    for (const it of s.items) shift(it, 'until');
+    for (const p of Object.values(s.players)) shift(p, 'respawnAt', 'baseAmmoAt', 'radarUntil');
+    this.timer = setInterval(() => this.tick(), 1000);
+    this.ztimer = setInterval(() => this.zTick(), ZOMBIE.tickMs);
+    this.push();
+    return d;
+  }
+
   push() {
     this.s.now = Date.now(); this.s.pos = this.pos;
     // Position de chaque joueur sur la carte du lieu : les joueurs à distance y apparaissent
@@ -96,6 +117,7 @@ export class HostGame {
 
   join(id, name, color, isHost = false) {
     if (this.s.players[id]) return true;
+    if (this.rejoin(id, name)) return true;
     if (this.s.phase !== 'lobby') { this.out({ t: 'reject', reason: 'La partie a déjà commencé.' }, id); return false; }
     if (Object.keys(this.s.players).length >= Math.min(MAX_PLAYERS, this.s.settings.slots || MAX_PLAYERS)) { this.out({ t: 'reject', reason: 'La partie est pleine.' }, id); return false; }
     this.s.players[id] = {
@@ -105,6 +127,23 @@ export class HostGame {
       radar: RULES.radarStart, radarUntil: 0,
       ...freshCoop(),
     };
+    this.seen[id] = Date.now();
+    this.push();
+    return true;
+  }
+
+  // Contre les zombies, un joueur coupé (réseau, appel) reprend sa place avec le même pseudo.
+  rejoin(id, name) {
+    const s = this.s, n = clean(name, 14);
+    if (!isCoop(s) || !['countdown', 'playing'].includes(s.phase) || !n) return false;
+    // Il peut revenir avant que l'hôte ait remarqué la coupure : un invité présent se signale toutes les 4 s.
+    const old = Object.keys(s.players).find((k) => { const p = s.players[k]; return !p.host && p.name === n && (p.gone || Date.now() - (this.seen[k] || 0) > 9000); });
+    if (!old) return false;
+    if (!s.players[old].gone) this.leave(old);
+    if (s.phase === 'ended') return false;
+    const p = s.players[old]; delete s.players[old]; s.players[id] = p;
+    for (const m of [this.spots, this.heads]) if (m[old]) { m[id] = m[old]; delete m[old]; }
+    p.gone = false; p.respawnAt = Date.now() + ZOMBIE.respawn;
     this.seen[id] = Date.now();
     this.push();
     return true;

@@ -16,7 +16,9 @@ self.addEventListener('fetch', (e) => {
   if (r.method !== 'GET' || u.origin !== location.origin || r.headers.has('range')) return;
   if (/\/vendor\/(tasks-vision|models|spark)\//.test(u.pathname)) return; // très lourds : cache normal du navigateur
   const key = r.mode === 'navigate' ? new URL('./', self.registration.scope).href : r;
-  e.respondWith(fetch(r).then((res) => {
+  // Code et pages toujours revérifiés : sinon, juste après une mise à jour, d'anciens et de nouveaux fichiers se mélangent.
+  const code = r.mode === 'navigate' || /\.(m?js|css|html|json|webmanifest)$/.test(u.pathname);
+  e.respondWith((code ? fetch(r, { cache: 'no-cache' }) : fetch(r)).then((res) => {
     if (res.ok && res.type === 'basic') { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then((c) => c.put(key, copy)).catch(() => {})); }
     return res;
   }).catch(async () => (await caches.match(key)) || Response.error()));

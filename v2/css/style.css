@@ -789,7 +789,7 @@ body.lowq * { backdrop-filter: none !important; -webkit-backdrop-filter: none !i
 #screen-home .shell { max-height: none; margin: auto; flex: 0 0 auto; }
 .check { display: flex; gap: 12px; align-items: center; min-height: 44px; cursor: pointer; }
 .check input { appearance: auto; -webkit-appearance: auto; padding: 0; width: 24px; height: 24px; min-height: 0; accent-color: var(--toxic); flex: 0 0 auto; }
-@media (orientation: landscape) and (max-height: 460px) { .map-card { height: 62px; } .map-card b { bottom: 27px; } .map-card small { bottom: 9px; } .home-card .divider { margin: 0; } }
+@media (orientation: landscape) and (max-height: 460px) { .map-card, .map-row .map-card { height: 62px; } .map-card b { bottom: 27px; } .map-card small { bottom: 9px; } .home-card .divider { margin: 0; } }
 
 /* Langues ; darija et arabe : de droite à gauche dans les écrans, HUD inchangé */
 .lang-row { display: flex; gap: 6px; justify-content: center; }
@@ -837,6 +837,13 @@ body:not(.coop) #btn-ctl { display: none; }
 .play-cols .ctl-seg button { min-height: 46px; font-size: .95rem; }
 .map-card.on, .place.on { border-color: var(--toxic); box-shadow: 0 0 0 2px var(--toxic) inset, 0 0 18px rgba(155, 225, 93, .18); }
 .map-card.on::before { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; box-shadow: 0 0 0 2px var(--toxic) inset; }
+.map-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.map-row .map-card { height: 104px; }
+.map-row .map-card b { position: static; font-size: 1rem; }
+.map-row .map-card { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; padding: 8px 9px; }
+.map-row .map-card :is(b, small) { position: relative; left: auto; right: auto; bottom: auto; }
+.map-row .map-card::after { background: linear-gradient(0deg, rgba(8, 12, 20, .92), rgba(8, 12, 20, .05) 85%); transform: none; }
+.map-row .map-card small { font-size: .7rem; line-height: 1.15; }
 .place-row { display: flex; gap: 10px; }
 .place { flex: 1; min-height: 58px; padding: 8px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .place b, .place small { display: block; }
@@ -860,8 +867,12 @@ body.coop #btn-chat:not(.hidden) { top: calc(98px + var(--safe-t)); }
 body.coop #btn-mic:not(.hidden) { top: calc(10px + var(--safe-t)); left: calc(176px + var(--safe-l)); }
 body.coop #team { left: calc(56px + var(--safe-l)); top: calc(126px + var(--safe-t)); }
 @media (orientation: landscape) and (max-height: 500px) {
-  body.coop #team { top: calc(54px + var(--safe-t)); left: calc(158px + var(--safe-l)); }
-  body.coop #btn-mic:not(.hidden) { left: calc(158px + var(--safe-l)); }
+  /* À l'horizontale : chat et micro en haut à droite, hors du joystick et du score ; équipe sous la mission. */
+  body.coop #btn-chat:not(.hidden) { top: calc(10px + var(--safe-t)); left: auto; right: calc(12px + var(--safe-r)); }
+  body.coop #btn-mic:not(.hidden) { left: auto; right: calc(56px + var(--safe-r)); }
+  body.coop #killfeed { top: calc(54px + var(--safe-t)); }
+  body.coop #team { top: calc(92px + var(--safe-t)); left: calc(158px + var(--safe-l)); }
+  body.coop #chat-feed { top: calc(144px + var(--safe-t)); left: calc(158px + var(--safe-l)); }
   .play-card { gap: 8px; padding-top: 12px; padding-bottom: 12px; } .play-cols > div { gap: 6px; } .play-cols .ctl-seg button { min-height: 40px; } .place { min-height: 50px; padding: 5px 12px; } #screen-play .btn.big { min-height: 48px; padding-block: 8px; } #play-error:empty { display: none; }
 }
 @media (orientation: portrait) { body.coop #btn-mic:not(.hidden) { top: calc(142px + var(--safe-t)); left: calc(12px + var(--safe-l)); } body.coop #team { top: calc(158px + var(--safe-t)); } }

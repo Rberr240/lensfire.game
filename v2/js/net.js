@@ -79,7 +79,7 @@ export async function joinSession(code, name, color) {
   const session = { id: peer.id, code, isHost: false, peer, onState: null, onEvent: null, onClose: null, closed: false };
 
   return new Promise((resolve, reject) => {
-    let settled = false, lastMsg = Date.now(), ping = null, watch = null;
+    let settled = false, lastMsg = Date.now(), lastWatch = Date.now(), ping = null, watch = null;
     const fail = (err) => {
       if (settled) return;
       settled = true; peer.destroy(); reject(err);
@@ -99,7 +99,13 @@ export async function joinSession(code, name, color) {
     conn.on('open', () => {
       conn.send({ t: 'hello', name, color });
       ping = setInterval(() => { if (conn.open) conn.send({ t: 'ping' }); }, 4000);
-      watch = setInterval(() => { if (Date.now() - lastMsg > 12000) end('Connexion avec l\'hôte perdue.'); }, 2000);
+      watch = setInterval(() => {
+        const now = Date.now();
+        // Téléphone endormi (appel, autre application) : les messages reçus pendant ce temps arrivent juste après.
+        if (now - lastWatch > 5000) lastMsg = now;
+        lastWatch = now;
+        if (now - lastMsg > 12000) end('Connexion avec l\'hôte perdue.');
+      }, 2000);
     });
     conn.on('data', (m) => {
       if (!m || typeof m !== 'object') return;
