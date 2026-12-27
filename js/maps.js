@@ -9,6 +9,7 @@ const SIZE = {
   stall: [2.2, 1, 0.9], stallv: [1, 2.2, 0.9], crate: [0.85, 0.85, 0.85], barrel: [0.65, 0.65, 0.95], jar: [0.5, 0.5, 0.75],
   sack: [0.6, 0.6, 0.6], pot: [0.6, 0.6, 1.1], vat: [1.7, 1.7, 0.6], cart: [2.1, 1.1, 0.9], cartv: [1.1, 2.1, 0.9],
   moto: [1.7, 0.55, 1], motov: [0.55, 1.7, 1],
+  well: [2.3, 2.3, 0.95], tent: [4.4, 3.4, 2.2], date: [0.5, 0.5, 4.6], low: [4, 0.45, 0.95], lowv: [0.45, 4, 0.95], basin: [7, 3, 0.5], basket: [0.7, 0.7, 0.6], jeep: [1.9, 4.2, 1.85], rugs: [1.6, 0.7, 0.65], fire: [1.2, 1.2, 0.4],
   mast: [0.4, 0.4, 5], pallet: [1.2, 1.2, 1.15], drum: [0.6, 0.6, 0.9], reel: [1.1, 1.7, 1.7], jersey: [2, 0.55, 0.9], jerseyv: [0.55, 2, 0.9], fork: [1.3, 2.7, 2.1], tires: [1.1, 1.1, 0.8], bollard: [0.55, 0.55, 0.6], truck: [2.5, 8.6, 3], van: [2, 4.7, 2.1], vanv: [4.7, 2, 2.1], rubble: [1.6, 1.2, 0.5], barricade: [2.1, 0.5, 1.1], palm: [0.5, 0.5, 4.5],
 };
 const place = (list) => list.map(([k, x, y]) => { const [w, d, h] = SIZE[k]; return { k: k.replace(/v$/, ''), x, y, w, d, h }; });
@@ -84,11 +85,11 @@ const portBlocks = [
 ];
 const portProps = place([
   // Entrée : barrage de la douane.
-  ['jersey', -2.4, -24.4], ['jersey', 1.9, -23.2], ['van', 4.6, -25.6], ['tires', -4.6, -22.4], ['drum', 4.4, -20.8], ['drum', 5.1, -20.5], ['jerseyv', -13.2, -23.6], ['pallet', -13.2, -18.2], ['vanv', -22, -18.6],
+  ['jersey', -2.4, -24.4], ['jersey', 1.9, -23.2], ['van', 4.6, -25.6], ['tires', -4.6, -22.4], ['drum', 4.4, -20.8], ['drum', 5.1, -20.5], ['jerseyv', -13.2, -23.6], ['pallet', -13.2, -18.2], ['vanv', -22, -19.45],
   // Hangar : palettes et bobines.
-  ['pallet', 11, -25.4], ['pallet', 12.4, -25.4], ['pallet', 11, -15], ['pallet', 24.6, -25.6], ['pallet', 24.6, -24.2], ['pallet', 23.2, -25.6], ['reel', 19, -20.6], ['reel', 20.4, -20.6], ['fork', 14.6, -18.8], ['pallet', 18.5, -14.4], ['drum', 26.4, -14.2], ['drum', 26.4, -13.5], ['pallet', 26, -21.4], ['crate', 13.6, -14.1],
+  ['pallet', 9.95, -26.75], ['pallet', 11.2, -26.75], ['pallet', 11, -15], ['pallet', 24.6, -26.75], ['pallet', 24.6, -25.5], ['pallet', 23.3, -26.75], ['reel', 19, -20.6], ['reel', 20.4, -20.6], ['fork', 14.6, -18.8], ['pallet', 18.5, -13.25], ['drum', 26.4, -14.2], ['drum', 26.4, -13.5], ['pallet', 26.75, -21.4], ['crate', 13.6, -13.05],
   // Cour des camions et allées.
-  ['truck', 5.6, -14.6], ['jersey', 1.6, -12.4], ['drum', 0.9, -5.2], ['drum', 0.9, -4.5], ['pallet', -14.2, -9.4], ['tires', -13.9, 0.4], ['crate', -14.6, 7.6], ['pallet', 17.4, -5.2], ['drum', 9.6, -1.2], ['pallet', 1.8, 6.6], ['jerseyv', 10.4, 6.4], ['crate', 20.2, 7.4], ['tires', 20.2, 12.6], ['drum', -20.2, 12.2], ['drum', -20.9, 11.7], ['pallet', -4.6, 0.4], ['fork', -30, -13.4], ['crate', -30.6, 3.2], ['pallet', -30.7, 10.4], ['reel', 30.8, -9], ['pallet', 30.7, 2.4], ['drum', 27.2, 7.4], ['tires', 30.8, 13.6],
+  ['truck', 5.2, -14.6], ['jersey', 2.3, -12.6], ['drum', 0.9, -5.2], ['drum', 0.9, -4.5], ['pallet', -13.05, -9.4], ['tires', -13, 0.4], ['crate', -12.85, 7.6], ['pallet', 16.25, -5.2], ['drum', 9.6, -1.2], ['pallet', 2.95, 6.6], ['jerseyv', 10.4, 6.4], ['crate', 20.2, 6.15], ['tires', 18.9, 12.6], ['drum', -21, 12.2], ['drum', -21.7, 11.7], ['pallet', -5.65, 0.4], ['fork', -31.3, -13.4], ['crate', -31.5, 3.2], ['pallet', -31.35, 10.4], ['reel', 31.4, -9], ['pallet', 31.35, 2.4], ['drum', 27.2, 7.4], ['tires', 31.4, 13.6],
   // Quai : manutention abandonnée.
   ['bollard', -27, 30.8], ['bollard', -19, 30.8], ['bollard', -8.4, 30.8], ['bollard', 4, 30.8], ['bollard', 12, 30.8], ['bollard', 20, 30.8], ['bollard', 29, 30.8],
   ['fork', 3.4, 24.6], ['pallet', 6, 22.6], ['pallet', 7.4, 22.6], ['pallet', -5.4, 25.6], ['mast', 9, 25], ['mast', -20.4, 28.4], ['mast', 0.4, 14.6], ['mast', 19.4, 24], ['reel', -19.4, 25.6], ['jersey', 12.6, 26.4], ['drum', 12.4, 18], ['truck', -9, 14.7 + 6.2], ['tires', 1, 17.6], ['crate', 9.8, 28.2], ['rubble', -20.4, 18.6], ['drum', -29.8, 27.4],
@@ -103,9 +104,49 @@ export const PORT = {
   spot: { x: 0, y: -29.5 },
 };
 
+// La kasbah du désert, 60 × 60 m, au coucher du soleil : porte et village au sud, cour des caravanes
+// au sud-est, place du puits au centre, grande kasbah à l'est, palmeraie au nord.
+// Genres : k maison de pisé, t tour, m mur de cour, q koubba (coupole blanche).
+const ksarBlocks = [
+  [-7, -30, -3.2, -26.2, 't', 8.6], [3.2, -30, 7, -26.2, 't', 8.6],
+  [-26, -25.6, -17, -18.6, 'k', 5.4], [-13, -23.4, -7.6, -13.4, 'k', 6.2], [-26, -14.6, -17, -7, 'k', 6.6], [-26.4, -3.2, -15, 3.6, 'k', 5.2],
+  // Cour des caravanes : cinq passages.
+  [10, -26, 27, -25.3, 'm', 4.4], [10, -25.3, 10.7, -20.4, 'm', 4.4], [10, -16.4, 10.7, -9, 'm', 4.4], [10.7, -9.7, 16, -9, 'm', 4.4], [20, -9.7, 27, -9, 'm', 4.4], [26.3, -25.3, 27, -17.4, 'm', 4.4], [26.3, -13.8, 27, -9.7, 'm', 4.4],
+  // Grande kasbah et ses quatre tours.
+  [12.4, -2.2, 25.6, 6.2, 'k', 8.4], [11, -3.6, 14.2, -0.4, 't', 12.4], [23.8, -3.6, 27, -0.4, 't', 11.6], [11, 4.4, 14.2, 7.6, 't', 11.6], [23.8, 4.4, 27, 7.6, 't', 12.4],
+  [-27, 8, -18.4, 13.4, 'k', 5.6], [-12.4, 7, -5, 11.6, 'k', 4.8], [0.4, 12, 5.4, 17, 'q', 3.8],
+  [13.6, 11.8, 20.6, 18.6, 'k', 6.4], [24.2, 11.6, 27, 19, 'k', 4.8], [13, 23, 25.4, 27, 'k', 5.4], [-27, 22.4, -20.4, 27, 'k', 5],
+  // Maison en ruine.
+  [1.6, 22, 2.3, 27.4, 'm', 2.9], [2.3, 26.7, 8.6, 27.4, 'm', 3.6], [7.9, 21.4, 8.6, 24.2, 'm', 2.6],
+];
+const ksarProps = place([
+  // Porte sud, village.
+  ['barricade', 0, -24.6], ['jeep', -3.6, -22.4], ['crate', 4.6, -23.6], ['barrel', 5.4, -23.2], ['sack', 2.2, -20.6], ['jar', -16.7, -24.6], ['jar', -16.7, -24], ['basket', -15.6, -16.4], ['rugs', -16.15, -12.2], ['cartv', -5.2, -11.6], ['jar', -26.9, -18.9], ['pot', -29.6, -4.8], ['basket', -14.6, -2.6], ['rubble', -29.1, -22.4],
+  // Cour des caravanes.
+  ['tent', 14.4, -23.5], ['tent', 22.6, -20.2], ['fire', 18.4, -18.2], ['sack', 13, -13], ['sack', 13.9, -12.6], ['basket', 25.9, -10.1], ['jar', 24, -14.8], ['crate', 16.2, -14.4], ['rugs', 21.4, -13.6], ['barrel', 12, -18.6], ['date', 26, -25], ['cart', 18.8, -23.6],
+  // Place du puits.
+  ['well', 0, -3], ['stall', -7.6, -7.8], ['stall', -8.6, -1.2], ['stallv', 7.6, -7], ['rugs', -5.6, -1], ['basket', -6.4, -6.6], ['jar', -9, -7.6], ['sack', 6.8, -5.2], ['date', 5.2, 2.2], ['date', -4.4, 3.6], ['crate', 8.4, 0.8], ['pot', 10.65, 6.2], ['fire', 3.6, 6.4],
+  // Palmeraie : murets, bassin, dattiers.
+  ['basin', -10, 18.2], ['low', -15.2, 14.6], ['low', -4.4, 14.6], ['lowv', -16.6, 22.6], ['low', -8.6, 24.4], ['lowv', -1.8, 21],
+  ['date', -15.6, 17.4], ['date', -4.6, 17], ['date', -13.8, 21], ['date', -6.2, 21.4], ['date', -11.6, 26.4], ['date', -17.8, 26.6], ['date', -3.4, 26.4], ['date', -19.6, 18.4], ['date', -23.8, 17.6], ['date', 9.8, 10.2], ['date', 10.6, 20.4], ['date', -29.6, 5.8], ['date', 29.6, 9.8], ['date', 29.6, -6],
+  ['jar', -7.8, 16.2], ['basket', -13.8, 15.2], ['rubble', 5.2, 23.6], ['rubble', 12.2, 26.2], ['sack', 11.6, 12.6], ['jar', 22.4, 14], ['crate', 22.4, 20.8], ['cart', 17.4, 22.4], ['pot', 7, 18.6], ['barrel', 29.6, 22.2],
+]);
+const ksarTops = ksarProps.filter((p) => p.k === 'date' || p.k === 'tent' || p.k === 'stall' || p.k === 'jeep');
+export const KASBAH = {
+  w: 60, d: 60, wallH: 4.4, wall: 5, blocks: ksarBlocks, props: ksarProps, lamps: placeLamps(60, 60, ksarBlocks.filter((b) => b[4] !== 'm'), 11),
+  // Ce qui fait de l'ombre : remparts, bâtiments (à leur vraie hauteur), palmes et tentes.
+  casters: [
+    [-32, -31, -30, 31, 0, 5], [-31, -32, -2.6, -30, 0, 5], [2.6, -32, 31, -30, 0, 5], [-2.6, -32, 2.6, -30, 3.8, 5.6],
+    ...ksarBlocks.map(([x0, y0, x1, y1, , h]) => [x0, y0, x1, y1, 0, h]),
+    ...ksarTops.map(({ k, x, y, w, d, h }) => (k === 'date' ? [x - 1.5, y - 1.5, x + 1.5, y + 1.5, 4.9, 5.7] : [x - w / 2, y - d / 2, x + w / 2, y + d / 2, k === 'stall' ? h - 0.3 : 0, h])),
+  ],
+  spot: { x: 0, y: -27.4 },
+};
+
 export const MAPS = {
   medina: { id: 'medina', name: 'La médina', plan: MEDINA, load: () => import('./medina.js') },
   port: { id: 'port', name: 'Le port de Tanger', plan: PORT, load: () => import('./port.js') },
+  kasbah: { id: 'kasbah', name: 'La kasbah du désert', plan: KASBAH, load: () => import('./kasbah.js') },
 };
 
 export function mapArena(id) {

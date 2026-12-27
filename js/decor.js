@@ -19,8 +19,9 @@ export const canvasTex = (w, h, draw) => {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 };
 
+// SUN (facultatif) : { dir: [x, y, hauteur], color }, avec les ombres portées de M.casters [x0, y0, x1, y1, bas, haut].
 // M : plan de la carte (js/maps.js). LAMP_H, LAMP, REACH : hauteur, couleur et portée des lampes ; AMBIENT : clair de lune.
-export function createDecor(M, { LAMP_H, LAMP, AMBIENT, REACH = 11.4 }) {
+export function createDecor(M, { LAMP_H, LAMP, AMBIENT, REACH = 11.4, SUN = null }) {
   // Lampe torche dans le shader : cône devant la caméra, avec un léger relief tiré de la texture.
   const torch = { value: 1 };
   function litMaterial(opts) {
@@ -47,10 +48,25 @@ export function createDecor(M, { LAMP_H, LAMP, AMBIENT, REACH = 11.4 }) {
   function lampScenes(arena) {
     return M.lamps.map(([x, y]) => ({ ...arena, obs: arena.obs.filter((o) => o.h >= 1.2 && Math.max(Math.abs(o.x - x) - o.w / 2, Math.abs(o.y - y) - o.d / 2) < REACH) }));
   }
+  // Le soleil touche-t-il ce point ? Rayon vers le soleil, comparé à la hauteur de chaque obstacle.
+  const SL = SUN && Math.hypot(SUN.dir[0], SUN.dir[1]), SX = SUN && SUN.dir[0] / SL, SY = SUN && SUN.dir[1] / SL, ST = SUN && SUN.dir[2] / SL;
+  function sunny(x, y, h) {
+    for (const [x0, y0, x1, y1, z0, z1] of M.casters) {
+      if (h >= z1) continue;
+      const a = (x0 - x) / SX, b = (x1 - x) / SX, c = (y0 - y) / SY, d = (y1 - y) / SY, t0 = Math.max(0, Math.min(a, b), Math.min(c, d)), t1 = Math.min(Math.max(a, b), Math.max(c, d));
+      if (t1 > t0 + 0.02 && h + t0 * ST < z1 && h + t1 * ST > z0) return false;
+    }
+    return true;
+  }
   // Éclairage en un point : lune + lanternes visibles.
   function lightAt(arena, x, y, h, nx, ny, nh, soft = 1) {
     const c = [...AMBIENT];
-    const moon = Math.max(0, nx * -0.4 + ny * -0.3 + nh * 0.86) * 0.16;
+    if (SUN) {
+      const k = nx * SX * SL + ny * SY * SL + nh * SUN.dir[2]; // dir est unitaire
+      const up = 0.8 + 0.2 * nh; for (let i = 0; i < 3; i++) c[i] *= up;
+      if (k > 0.02 && sunny(x + nx * 0.05, y + ny * 0.05, h + 0.02)) for (let i = 0; i < 3; i++) c[i] += SUN.color[i] * k * soft;
+    }
+    const moon = SUN ? 0 : Math.max(0, nx * -0.4 + ny * -0.3 + nh * 0.86) * 0.16;
     c[0] += moon * 0.6; c[1] += moon * 0.8; c[2] += moon * 1.2;
     const p = { x: x + nx * 0.06, y: y + ny * 0.06 };
     for (let n = 0; n < M.lamps.length; n++) {

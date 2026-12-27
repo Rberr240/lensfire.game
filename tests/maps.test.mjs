@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HostGame } from '../js/host.js';
 import { encodeArena, decodeArena, walkable, findPath, clearPath, cellIndex, spawnPoint } from '../js/arena.js';
-import { MEDINA, PORT, mapArena, builtinMap } from '../js/maps.js';
+import { MEDINA, MAPS, mapArena, builtinMap } from '../js/maps.js';
 import { ZOMBIE, BUILTIN } from '../js/config.js';
 
 const solo = () => {
@@ -78,15 +78,17 @@ test('un seul Colosse toutes les 5 vagues, en plus des autres, avec un objet gar
   g.destroy();
 });
 
-test('port : toutes les cases sont reliées, apparitions à bonne distance, hangar et quai accessibles', () => {
-  const a = decodeArena(encodeArena(mapArena('port'))), k0 = cellIndex(a, PORT.spot.x, PORT.spot.y), seen = new Set([k0]), q = [k0];
-  assert.equal(builtinMap(a)?.id, 'port');
+// Points de passage de chaque carte : intérieur du hangar, quai, cour des caravanes, palmeraie…
+for (const [id, places] of [['port', [[18, -23], [22, -13], [0, 26], [-30.5, 0], [10, 17]]], ['kasbah', [[18, -16], [0, 4], [-10, 22], [28.5, 15], [5, 25], [-28.5, 20]]]]) test(`${id} : toutes les cases sont reliées, apparitions à bonne distance, rien dans les murs`, () => {
+  const M = MAPS[id].plan, a = decodeArena(encodeArena(mapArena(id))), k0 = cellIndex(a, M.spot.x, M.spot.y), seen = new Set([k0]), q = [k0];
+  assert.equal(builtinMap(a)?.id, id); assert.ok(BUILTIN.ids.includes(id));
   while (q.length) { const k = q.pop(); for (const n of [k - 1, k + 1, k - a.w, k + a.w]) if (a.grid[n] && !seen.has(n)) { seen.add(n); q.push(n); } }
   assert.equal(seen.size, a.grid.reduce((n, v) => n + v, 0));
-  for (const [x, y] of [[18, -23], [22, -13], [0, 26], [-30.5, 0], [10, 17]]) assert.ok(walkable(a, x, y) && seen.has(cellIndex(a, x, y)), `libre en ${x}, ${y}`);
-  for (const p of [PORT.spot, { x: 18, y: -23 }, { x: 0, y: 26 }]) for (let i = 0; i < 20; i++) {
+  for (const [x, y] of places) assert.ok(walkable(a, x, y) && seen.has(cellIndex(a, x, y)), `libre en ${x}, ${y}`);
+  for (const p of [M.spot, ...places.slice(0, 3).map(([x, y]) => ({ x, y }))]) for (let i = 0; i < 20; i++) {
     const c = spawnPoint(a, [p], Math.random, null, BUILTIN.spawnMax), d = Math.hypot(c.x - p.x, c.y - p.y); assert.ok(d >= 6 && d < 24, `${d}`);
   }
-  for (const [x, y] of PORT.lamps) assert.ok(!PORT.blocks.some(([a0, b0, a1, b1]) => x > a0 && x < a1 && y > b0 && y < b1), 'lampe hors des murs');
-  for (const o of PORT.props) assert.ok(!PORT.blocks.some(([a0, b0, a1, b1]) => o.x + o.w / 2 > a0 + 0.03 && o.x - o.w / 2 < a1 - 0.03 && o.y + o.d / 2 > b0 + 0.03 && o.y - o.d / 2 < b1 - 0.03), `${o.k} hors des murs`);
+  assert.ok(M.lamps.length >= 3, 'le moteur éclaire les zombies avec les 3 lampes les plus proches');
+  for (const [x, y] of M.lamps) assert.ok(!M.blocks.some(([a0, b0, a1, b1]) => x > a0 && x < a1 && y > b0 && y < b1), 'lampe hors des murs');
+  for (const o of M.props) assert.ok(!M.blocks.some(([a0, b0, a1, b1]) => o.x + o.w / 2 > a0 + 0.03 && o.x - o.w / 2 < a1 - 0.03 && o.y + o.d / 2 > b0 + 0.03 && o.y - o.d / 2 < b1 - 0.03), `${o.k} en ${o.x}, ${o.y} hors des murs`);
 });

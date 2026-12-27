@@ -75,11 +75,12 @@ export function createZombieView(canvas) {
     scenery = s;
     if (s) arenaGroup.add(s.group);
     scene.background = s ? s.sky : null; scene.fog = s ? s.fog : dayFog;
-    hemi.intensity = s ? 0.55 : 1.5; sun.intensity = s ? 0.25 : 1.6; rimL.intensity = s ? 0.5 : 0.6;
-    torchLight.intensity = s ? 26 : 0;
+    // Lumière des zombies : nuit par défaut ; une carte de jour donne la sienne (light).
+    const L = s ? { hemi: 0.55, sun: 0.25, rim: 0.5, torch: 26, lamp: 11, color: 0xfff1dc, dir: [-3, 8, 4], ...s.light } : { hemi: 1.5, sun: 1.6, rim: 0.6, torch: 0, lamp: 0, color: 0xfff1dc, dir: [-3, 8, 4] };
+    hemi.intensity = L.hemi; sun.intensity = L.sun; sun.color.set(L.color); sun.position.set(...L.dir); rimL.intensity = L.rim; torchLight.intensity = L.torch;
     // Les 3 lanternes les plus proches éclairent vraiment les zombies.
     if (s && !lampLights.length) for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffa650, 0, 11, 1.4); l.visible = !low; lampLights.push(l); scene.add(l); }
-    for (const l of lampLights) l.intensity = s ? 11 : 0;
+    for (const l of lampLights) l.intensity = L.lamp;
     if (wallMesh) wallMesh.visible = !s; // le décor cache déjà les zombies ; les tirs gardent les murs
   }
 
@@ -380,7 +381,7 @@ export function createZombieView(canvas) {
       arenaGroup.position.set(-me.x, 0, me.y);
       arenaGroup.updateMatrixWorld(true);
       if (scenery) {
-        scenery.cull?.(me.x, me.y, low ? 30 : 46);
+        scenery.cull?.(me.x, me.y, scenery.far || (low ? 30 : 46));
         const near = [...scenery.lamps].sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y));
         lampLights.forEach((l, i) => l.position.set(near[i].x - me.x, near[i].h, me.y - near[i].y));
       }

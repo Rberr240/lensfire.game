@@ -72,7 +72,7 @@ test('partie : les zombies de l\'hôte arrivent, meurent, et l\'hôte revient à
   } finally { Date.now = real; g.destroy(); }
 });
 
-for (const id of ['medina', 'port']) test(`${id} : 12 zombies lents rejoignent le joueur, aucun ne se fige contre un mur`, async () => {
+for (const id of ['medina', 'port', 'kasbah']) test(`${id} : 12 zombies lents rejoignent le joueur, aucun ne se fige contre un mur`, async () => {
   const jam = async () => {
     const a = mapArena(id), rng = seeded(5); let far = 0;
     for (let k = 0; k < 15; k++) {

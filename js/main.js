@@ -330,7 +330,7 @@ $('btn-training').onclick = () => {
 // Zombies en solo : partie locale, sans réseau. On joue directement, sans rien analyser ;
 // le second bouton permet d'analyser son lieu ou de reprendre une carte enregistrée.
 // Menu « Jouer » : nombre de joueurs, puis lieu, puis difficulté. Les choix sont gardés dans le téléphone.
-const PLACES = { medina: 'btn-medina', port: 'btn-port', here: 'btn-zombie-solo', maps: 'btn-solo-map' };
+const PLACES = { medina: 'btn-medina', port: 'btn-port', kasbah: 'btn-kasbah', here: 'btn-zombie-solo', maps: 'btn-solo-map' };
 const pick = { n: 1, place: 'medina', diff: 'normal', ...store.get('play', {}) };
 if (!SQUADS[pick.n]) pick.n = 1; if (!PLACES[pick.place]) pick.place = 'medina'; if (!DIFFICULTY[pick.diff]) pick.diff = 'normal';
 function renderPlay() {
@@ -582,6 +582,7 @@ const TESTS = [
   { k: 'duo', t: 'Duo dans la médina, 5 min', d: 'Accueil → « Jouer » → Duo → « Créer le duo », puis envoie le lien. Ton ami entre du premier coup ? Vous vous voyez marcher ? Trop facile ou trop dur à deux ?' },
   { k: 'medina', t: 'La médina, 5 min', d: 'Accueil → « Jouer » → « La médina ». Va jusqu\'à la fontaine, au souk couvert, aux cuves des tanneurs et à la grande porte. Le décor est beau, fluide ? On se repère ? Les zombies ne passent pas à travers les murs ? Dis si on garde ce style pour les autres cartes.' },
   { k: 'port', t: 'Le port de Tanger, 5 min', d: 'Accueil → « Jouer » → « Le port ». Traverse les allées de conteneurs, entre dans le hangar, va sous le portique jusqu\'au quai. Le décor est beau, fluide ? On se repère ? Aucun zombie bloqué ?' },
+  { k: 'kasbah', t: 'La kasbah du désert, 5 min', d: 'Accueil → « Jouer » → « La kasbah ». Place du puits, cour des caravanes, palmeraie, ruelles de la grande kasbah. Lisible en plein soleil ? Fluide ? Laquelle des trois cartes préfères-tu ?' },
   { k: 'boss', t: 'Colosse à la vague 5', d: 'Trop facile, trop dur ? Sa barre de vie est lisible ?' },
   { k: 'install', t: 'Installation et fluidité', d: 'Réglages → installe le jeu, relance-le depuis l\'icône. Active les FPS : combien dans la rue, combien dans la médina ?' },
   { k: 'lang', t: 'Langues', d: 'En bas de l\'accueil : الدارجة puis العربية. Note les phrases qui sonnent mal.' },
