@@ -47,3 +47,31 @@ test('médina à trois : tous au joystick, départ groupé et hors des murs, l\'
   assert.ok(g.local('b').y < pts[1].y + 5);
   g.destroy();
 });
+
+test('pause en solo : aucune échéance n’avance', () => {
+  const g = new HostGame(() => {}); g.join('host', 'A', [1, 2, 3], true);
+  g.setSettings({ mode: 'zombie', hide: 5, duration: 600 }); g.start(null);
+  const s = g.s, t0 = s.t0, end = s.endAt, real = Date.now;
+  g.spawnItem(3, 3, 'ammo'); const until = s.items[0].until;
+  g.pause();
+  try {
+    Date.now = () => real() + 60000;
+    const d = g.resume();
+    assert.ok(d >= 59000 && d < 62000);
+    assert.equal(s.t0, t0 + d); assert.equal(s.endAt, end + d); assert.equal(s.items[0].until, until + d);
+    assert.equal(g.resume(), 0);
+  } finally { Date.now = real; g.destroy(); }
+});
+
+test('un joueur coupé reprend sa place avec son pseudo, pas un inconnu', () => {
+  const out = [], g = new HostGame((m, to) => out.push([m, to]));
+  g.join('host', 'A', [1, 2, 3], true); g.setSettings({ mode: 'zombie', slots: 2 }); g.join('p1', 'Ami', [4, 5, 6]);
+  g.start(null); g.s.phase = 'playing'; g.s.players.p1.xp = 40;
+  assert.equal(g.join('p2', 'Ami', [4, 5, 6]), false); // encore présent : son pseudo est protégé
+  g.leave('p1');
+  assert.equal(g.join('p2', 'Autre', [4, 5, 6]), false);
+  assert.equal(g.join('p2', 'Ami', [4, 5, 6]), true);
+  assert.equal(g.s.players.p1, undefined); assert.equal(g.s.players.p2.xp, 40);
+  assert.equal(g.s.players.p2.gone, false); assert.ok(g.s.players.p2.respawnAt > Date.now());
+  g.destroy();
+});

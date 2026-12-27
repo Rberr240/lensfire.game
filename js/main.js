@@ -2,7 +2,7 @@
 
 import { WEAPONS, WEAPON_ORDER, COOP_WEAPON_ORDER, WEAPON_UNLOCK, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ, ZOMBIE, ITEMS, MISSIONS, BASE, levelOf, xpForLevel, DIFFICULTY, GPS_FILTER, SQUADS, moveSpeed } from './config.js';
 import { PALETTE, css, colorDist, matchPlayer } from './color.js';
-import { unlockAudio, play, buzz } from './audio.js';
+import { unlockAudio, wakeAudio, play, buzz } from './audio.js';
 import { initVision, visionReady, detect, hitTest, scanOutfit, voteIdentity } from './vision.js';
 import { hostSession, joinSession, normCode, localSession } from './net.js';
 import { distanceM, bearingDeg, zoneRadius, isTeamMode, isCoop, toLocal } from './host.js';
@@ -124,11 +124,39 @@ function goFullscreen() {
 async function keepAwake() {
   try { if (!wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch { /* ignore */ }
 }
-document.addEventListener('visibilitychange', () => { 
+document.addEventListener('visibilitychange', () => {
+  soloPause(document.hidden);
   if (document.hidden || !local.inGame) return;
-  keepAwake();
+  keepAwake(); wakeAudio();
   // Le téléphone peut couper la caméra pendant un appel ou un changement d'application.
   if (!local.fakeBodies && !local.map) ensureCamera().then(() => video.play()).catch(() => {});
+});
+
+// Partie solo : en pause tant que le jeu n'est pas à l'écran.
+function soloPause(hidden) {
+  const g = session?.solo && session.game; if (!g) return;
+  if (hidden) { if (local.inGame) g.pause(); return; }
+  const d = g.resume(); if (!d) return;
+  if (local.run) local.run.t0 += d;
+  if (local.inGame) toast('La partie était en pause pendant ton absence.', 2200);
+}
+
+// À chaque appui terminé : le son et le plein écran perdus (appel, geste système) reviennent.
+let fsLost = false;
+document.addEventListener('fullscreenchange', () => { fsLost = !document.fullscreenElement; });
+for (const t of ['pointerup', 'touchend']) document.addEventListener(t, () => {
+  wakeAudio();
+  if (fsLost && local.inGame && matchMedia('(pointer: coarse)').matches) { fsLost = false; goFullscreen(); }
+}, true);
+
+// Geste ou bouton « retour » : en partie, il ne ferme plus la page.
+function guardBack() { if (!history.state?.game) history.pushState({ game: 1 }, ''); }
+addEventListener('popstate', () => {
+  if (!local.inGame) return;
+  guardBack();
+  if (chatOpen) openChat(false);
+  else if (!$('ctl-panel').classList.contains('hidden')) $('ctl-panel').classList.add('hidden');
+  else askQuit();
 });
 
 // ---------- Caméra ----------
@@ -221,8 +249,8 @@ $('game-chat-form').onsubmit = (e) => {
   e.preventDefault();
   if (sendChat($('game-chat-in').value)) { $('game-chat-in').value = ''; openChat(false); }
 };
-$('btn-chat').onclick = () => openChat(!chatOpen);
-$('btn-chat-close').onclick = () => openChat(false);
+press($('btn-chat'), () => openChat(!chatOpen));
+press($('btn-chat-close'), () => openChat(false));
 
 // ---------- Chat vocal ----------
 function renderVoice(v = voiceStatus()) {
@@ -254,11 +282,11 @@ async function enableVoice() {
 
 $('btn-voice').onclick = () => { if (!voiceStatus().on) enableVoice(); };
 $('btn-voice-mute').onclick = () => setMuted(!voiceStatus().muted);
-$('btn-mic').onclick = () => {
+press($('btn-mic'), () => {
   const v = voiceStatus();
   if (!v.on) enableVoice();
   else { setMuted(!v.muted); toast(v.muted ? 'Micro rallumé' : 'Micro coupé', 1000); }
-};
+});
 // iPhone : la lecture des voix peut attendre un geste de l'utilisateur.
 document.addEventListener('pointerdown', () => resumeAudio(), true);
 renderVoice();
@@ -291,6 +319,7 @@ function bindSession(s) {
   clearChat();
   s.onClose = (reason) => {
     detachVoice();
+    if (local.inGame && coopMode() && /perdue|Erreur|fermé/.test(reason || '')) { $('in-code').value = s.code; reason = 'Connexion avec l\'hôte coupée. Si la partie continue, touche « Rejoindre » pour reprendre ta place.'; }
     leaveGame(); session = null; state = null;
     show('home'); $('home-error').textContent = reason || 'Déconnecté.';
   };
@@ -362,7 +391,7 @@ const mapFailed = (err) => { console.error(err); show('home'); $('home-error').t
 
 // Carte intégrée : décor 3D plein écran, sans caméra, ni GPS, ni scan.
 async function builtinGame(id) {
-  unlockAudio(); initCompass(); const name = readName(); if (!name) return;
+  unlockAudio(); if (controls.look === 'gyro') initCompass(); const name = readName(); if (!name) return;
   ensureZombieView();
   await maybeIntro(); await maybeTutorial();
   goFullscreen(); loading(`${MAPS[id].name}…`);
@@ -377,7 +406,7 @@ async function builtinGame(id) {
 
 // Duo ou trio : un salon limité à 2 ou 3 places, déjà réglé.
 async function squadGame() {
-  unlockAudio(); initCompass(); const name = readName(); if (!name) return;
+  unlockAudio(); if (controls.look === 'gyro' || !MAPS[pick.place]) initCompass(); const name = readName(); if (!name) return;
   ensureZombieView();
   await maybeIntro(); await maybeTutorial();
   goFullscreen(); loading('Création de la partie…');
@@ -1228,7 +1257,7 @@ function addAmmo(pack) {
 
 // ---------- Partie ----------
 async function startGame() {
-  local.inGame = true;
+  local.inGame = true; guardBack();
   local.weapon = coopMode() ? weaponOrder().at(Math.min(1, weaponOrder().length - 1)) : 'rifle'; local.aiming = false; local.firing = false; local.reloading = false;
   local.lastShot = 0; local.healStart = 0; local.bodies = []; local.score = 0; local.lastCount = null;
   for (const [k, w] of Object.entries(WEAPONS)) { local.ammo[k] = w.mag; local.reserve[k] = training ? Infinity : w.reserve; }
@@ -1252,7 +1281,7 @@ async function startGame() {
     ensureZombieView();
     renderXp();
     local.remote = !!(local.arena && state.players[myId()]?.remote);
-    local.rpos = null; local.joy = { x: 0, y: 0 }; local.lastMv = 0;
+    local.rpos = null; local.trail = []; local.joy = { x: 0, y: 0 }; local.lastMv = 0;
     local.map = local.remote ? builtinMap(local.arena) : null;
     zombieView.setVirtual(local.remote && !local.map);
     zombieView.setScenery(local.map?.scenery || null);
@@ -1272,7 +1301,8 @@ async function startGame() {
   applyWeapon(); renderHud(); keepAwake();
   requestAnimationFrame(loop);
 
-  if (session && navigator.geolocation && geoWatch === null && !local.fakeBodies) {
+  // Carte intégrée : ni GPS ni demande d'autorisation au milieu du jeu.
+  if (session && navigator.geolocation && geoWatch === null && !local.fakeBodies && !local.map) {
     geoWatch = navigator.geolocation.watchPosition(
       (p) => {
         // Point trop imprécis (intérieur, immeubles) : ignoré si on a déjà mieux.
@@ -1323,13 +1353,14 @@ function leaveGame() {
   wakeLock?.release?.().catch(() => {});
 }
 
-$('btn-quit').onclick = () => {
+function askQuit() {
   if (Date.now() - quitArmed > 2500) { quitArmed = Date.now(); toast('Appuie encore une fois pour quitter la partie.'); return; }
   leaveGame();
   if (training) { training = false; state = null; } else { closeSession(); state = null; }
   local.phase = null;
   show('home');
-};
+}
+press($('btn-quit'), askQuit);
 
 const canPlay = () => local.inGame && state?.phase === 'playing' && myPlayer()?.alive;
 
@@ -1395,9 +1426,14 @@ function weaponOrder() {
 
 function switchWeapon() {
   if (!local.inGame) return;
+  const order = weaponOrder();
+  if (order.length < 2) { // une seule arme débloquée : on dit quand vient la suivante
+    const [k, n] = Object.entries(WEAPON_UNLOCK).filter(([, q]) => q > levelOf(profile.xp)).sort((x, y) => x[1] - y[1])[0] || [];
+    if (k) toast(`Prochaine arme au niveau ${n} : ${WEAPONS[k].name}`, 1800);
+    return;
+  }
   local.reloading = false; weaponView?.setReloading(false);
   local.aiming = false; local.healStart = 0;
-  const order = weaponOrder();
   local.weapon = order[(order.indexOf(local.weapon) + 1) % order.length];
   weaponView?.swap(); play('swap');
   applyWeapon();
@@ -1610,13 +1646,13 @@ press($('btn-pick'), () => {
   session?.send({ t: 'pick', item: local.aimItem.id });
 });
 
-$('btn-base').onclick = async () => {
+press($('btn-base'), async () => {
   if (!local.inGame) return;
   if (!myBase) { await placeBase(); return; }
   local.showBaseUntil = performance.now() + 8000;
   const d = myPos ? Math.round(distanceM(myPos, myBase)) : null;
   toast(d === null ? 'Base posée · GPS en attente' : `Ta base est à ${d} m · suis la flèche`, 2000);
-};
+});
 
 press($('btn-reload'), startReload);
 press($('btn-switch'), switchWeapon);
@@ -1667,7 +1703,7 @@ function renderHud() {
   renderTeam(maxHp);
   $('btn-heal').classList.toggle('hidden', training);
   $('btn-radar').classList.toggle('hidden', training || coopMode());
-  $('btn-base').classList.toggle('hidden', !coopMode());
+  $('btn-base').classList.toggle('hidden', !coopMode() || !!local.map);
   $('btn-base').classList.toggle('on', !!p.atBase);
   $('base-label').textContent = !myBase ? 'Poser base' : p.atBase ? 'À la base' : 'Base';
   $('radar-count').textContent = p.radar ?? 0;
@@ -1766,7 +1802,7 @@ function coopObjective() {
   const p = myPlayer();
   if (!p) return null;
   const hurt = p.hp <= state.settings.hp * 0.4;
-  if (myBase && !p.atBase && (hurt || performance.now() < (local.showBaseUntil || 0))) {
+  if (myBase && !local.map && !p.atBase && (hurt || performance.now() < (local.showBaseUntil || 0))) {
     return { pt: myBase, r: BASE.radius, icon: 'home', color: '#ffc247', text: hurt ? 'Blessé : rejoins ta base' : 'Ta base', alert: null };
   }
   const m = MISSIONS[p.mission];
@@ -1883,7 +1919,7 @@ function renderRadar(now) {
 // liste de { lat, lon, color, label }.
 function mapMarks() {
   const marks = [];
-  if (coopMode() && myBase) marks.push({ lat: myBase.lat, lon: myBase.lon, color: '#ffc247', label: 'M' });
+  if (coopMode() && myBase && !local.map) marks.push({ lat: myBase.lat, lon: myBase.lon, color: '#ffc247', label: 'M' });
   if (!teamMode()) return marks;
   state.flags?.forEach((f, t) => {
     marks.push({ lat: f.at.lat, lon: f.at.lon, color: teamCss(t), label: 'D' });
@@ -1946,14 +1982,19 @@ function remoteStep(dt) {
     else if (walkable(a, p.x, p.y + dy)) p.y += dy;
   }
   // L'hôte a le dernier mot (anti-triche, réapparition) : on se recale s'il nous voit ailleurs.
-  if (Number.isFinite(me?.mx) && Math.hypot(me.mx - p.x, me.my - p.y) > 1.5) { p.x = me.mx; p.y = me.my; }
-  const now = performance.now();
+  // Sa réponse a du retard (jusqu'à 1 s, plus le réseau) : on la compare à notre trajet récent, pas à notre position
+  // actuelle, sinon le joueur est ramené en arrière en marchant.
+  const now = performance.now(), T = local.trail;
+  if (!T.length || now - T.at(-1).t > 80) T.push({ x: p.x, y: p.y, t: now });
+  while (now - T[0].t > 2500) T.shift();
+  if (Number.isFinite(me?.mx) && !T.some((q) => Math.hypot(me.mx - q.x, me.my - q.y) < 1.5)) { p.x = me.mx; p.y = me.my; T.length = 0; }
   if (now - local.lastMv > 120) { local.lastMv = now; session?.send({ t: 'mv', x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100, h: Math.round(getHeading() ?? 0) }); }
   return p;
 }
 const keysDown = new Set();
 addEventListener('keydown', (e) => { if (local.remote && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) keysDown.add(e.key.toLowerCase()); });
 addEventListener('keyup', (e) => keysDown.delete(e.key.toLowerCase()));
+addEventListener('blur', () => keysDown.clear());
 function keyJoy() {
   const k = (...n) => n.some((x) => keysDown.has(x));
   return { x: (k('d', 'arrowright') ? 1 : 0) - (k('q', 'a', 'arrowleft') ? 1 : 0), y: (k('z', 'w', 'arrowup') ? 1 : 0) - (k('s', 'arrowdown') ? 1 : 0) };

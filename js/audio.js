@@ -35,8 +35,14 @@ export function unlockAudio() {
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       try { makeReverb(); } catch { wet = null; }
     }
-    if (ctx.state === 'suspended') ctx.resume();
+    wakeAudio();
   } catch { /* pas de son, tant pis */ }
+}
+
+// Relance le son coupé par un appel ou un changement d'application.
+// L'iPhone utilise l'état « interrupted » et attend un geste : à appeler à chaque appui.
+export function wakeAudio() {
+  if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume()?.catch?.(() => {});
 }
 
 function noise(dur, freq, gain, type = 'lowpass') {
@@ -162,7 +168,7 @@ export function play(name, opts = null) {
         const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, opts.pan));
         g.connect(p); p.connect(ctx.destination);
       } else g.connect(ctx.destination);
-      dest = node;
+      dest = g;
     }
     SOUNDS[name]?.();
   } catch { /* ignore */ }

@@ -55,7 +55,10 @@ export function createWeaponView(canvas) {
   renderer.toneMappingExposure = 1.3;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
-  try { scene.environment = makeEnvironment(renderer); } catch { /* pas de reflets */ }
+  const reflect = () => { try { scene.environment = makeEnvironment(renderer); } catch { /* pas de reflets */ } };
+  reflect();
+  // Le téléphone peut vider la carte graphique en arrière-plan : sans reflets recalculés, l'arme devient noire.
+  canvas.addEventListener('webglcontextrestored', () => setTimeout(reflect));
   const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.01, 10);
   scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x2a2620, 0.9));
   const sun = new THREE.DirectionalLight(0xfff2dd, 2.0); sun.position.set(-1.2, 2.5, 1.5); scene.add(sun);

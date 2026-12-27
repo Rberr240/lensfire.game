@@ -447,6 +447,7 @@ export function createZombieView(canvas) {
       for (const [id, z] of zMap) {
         if (seen.has(id)) continue;
         scene.remove(z.holder); zMap.delete(id);
+        z.holder.traverse((q) => q.skeleton?.dispose()); // mémoire vidéo : une texture par squelette
       }
 
       // Objets au sol
@@ -460,7 +461,7 @@ export function createZombieView(canvas) {
         m.crate.rotation.y = now / 700; m.crate.position.y = 0.55 + Math.sin(now / 300 + it.id) * 0.08;
         lastItems.push({ id: it.id, kind: it.kind, dist, obj: m.g });
       }
-      for (const [id, m] of iMap) { if (!iseen.has(id)) { scene.remove(m.g); iMap.delete(id); } }
+      for (const [id, m] of iMap) { if (!iseen.has(id)) { scene.remove(m.g); iMap.delete(id); m.g.traverse((q) => q.geometry?.dispose()); } }
 
       // Bases
       const bseen = new Set();

@@ -867,8 +867,12 @@ body.coop #btn-chat:not(.hidden) { top: calc(98px + var(--safe-t)); }
 body.coop #btn-mic:not(.hidden) { top: calc(10px + var(--safe-t)); left: calc(176px + var(--safe-l)); }
 body.coop #team { left: calc(56px + var(--safe-l)); top: calc(126px + var(--safe-t)); }
 @media (orientation: landscape) and (max-height: 500px) {
-  body.coop #team { top: calc(54px + var(--safe-t)); left: calc(158px + var(--safe-l)); }
-  body.coop #btn-mic:not(.hidden) { left: calc(158px + var(--safe-l)); }
+  /* À l'horizontale : chat et micro en haut à droite, hors du joystick et du score ; équipe sous la mission. */
+  body.coop #btn-chat:not(.hidden) { top: calc(10px + var(--safe-t)); left: auto; right: calc(12px + var(--safe-r)); }
+  body.coop #btn-mic:not(.hidden) { left: auto; right: calc(56px + var(--safe-r)); }
+  body.coop #killfeed { top: calc(54px + var(--safe-t)); }
+  body.coop #team { top: calc(92px + var(--safe-t)); left: calc(158px + var(--safe-l)); }
+  body.coop #chat-feed { top: calc(144px + var(--safe-t)); left: calc(158px + var(--safe-l)); }
   .play-card { gap: 8px; padding-top: 12px; padding-bottom: 12px; } .play-cols > div { gap: 6px; } .play-cols .ctl-seg button { min-height: 40px; } .place { min-height: 50px; padding: 5px 12px; } #screen-play .btn.big { min-height: 48px; padding-block: 8px; } #play-error:empty { display: none; }
 }
 @media (orientation: portrait) { body.coop #btn-mic:not(.hidden) { top: calc(142px + var(--safe-t)); left: calc(12px + var(--safe-l)); } body.coop #team { top: calc(158px + var(--safe-t)); } }
