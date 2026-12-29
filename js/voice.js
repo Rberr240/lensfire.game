@@ -5,6 +5,7 @@
 // son micro.
 
 import { PEER_PREFIX } from './config.js';
+import { opt } from './settings.js';
 
 let session = null;
 let mic = null;             // flux du micro local
@@ -40,9 +41,12 @@ function playStream(peerId, stream) {
     document.body.appendChild(a);
     entry.audio = a;
   }
-  entry.audio.srcObject = stream;
+  entry.audio.srcObject = stream; entry.audio.volume = opt.vol * opt.volVoice / 1e4;
   entry.audio.play().then(() => { blocked.delete(entry.audio); changed(); }).catch(() => { blocked.add(entry.audio); changed(); });
 }
+
+// Volume des voix changé dans les réglages (l'iPhone garde son propre volume).
+export function applyVoiceVolume() { for (const e of inCalls.values()) if (e.audio) e.audio.volume = opt.vol * opt.volVoice / 1e4; }
 
 // À appeler depuis un geste de l'utilisateur : relance les sons bloqués.
 export function resumeAudio() {

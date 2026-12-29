@@ -1,15 +1,9 @@
 // Visée et aide à la visée : node --test tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ASSIST, cleanControls, aimError, pickTarget, snapTarget, pullStep, lookGain } from '../js/controls.js';
+import { ASSIST, aimError, pickTarget, snapTarget, pullStep, lookGain } from '../js/controls.js';
 
 const me = { x: 0, y: 0 }, Z = (x, y, o = {}) => ({ id: 1, x, y, scale: 1, ...o });
-
-test('réglages : valeurs inconnues ou absentes ramenées à des valeurs sûres', () => {
-  assert.deepEqual(cleanControls(null), { look: 'touch', assist: 'light', sens: 1 });
-  assert.deepEqual(cleanControls({ look: 'gyro', assist: 'off', sens: 9 }), { look: 'gyro', assist: 'off', sens: 2 });
-  assert.deepEqual(cleanControls({ look: 'toString', assist: '__proto__', sens: 'x' }), { look: 'touch', assist: 'light', sens: 1 });
-});
 
 test('écart de visée : à droite positif, passage par le nord, plus loin = plus petit', () => {
   assert.ok(Math.abs(aimError(Z(5, 5), me, 0, 0).yaw - 45) < 1e-6);

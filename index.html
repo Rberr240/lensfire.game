@@ -75,7 +75,7 @@
       <ul id="team"></ul>
       <button id="btn-chat" class="hud-btn small" aria-label="Chat"><svg viewBox="0 0 24 24"><use href="#i-chat"/></svg></button>
       <button id="btn-mic" class="hud-btn small hidden" aria-label="Micro"><svg viewBox="0 0 24 24"><use id="mic-icon" href="#i-mic-off"/></svg></button>
-      <button id="btn-ctl" class="hud-btn small" aria-label="Commandes"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg></button>
+      <button id="btn-ctl" class="hud-btn small" aria-label="Réglages"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg></button>
       <div id="chat-feed"></div>
       <div id="chat-box" class="hidden">
         <form id="game-chat-form" class="chat-form"><input id="game-chat-in" maxlength="140" placeholder="Message aux joueurs…" autocomplete="off" enterkeyhint="send"><button class="btn primary" type="submit">Envoyer</button><button id="btn-chat-close" class="btn" type="button" aria-label="Fermer"><svg viewBox="0 0 24 24"><use href="#i-close"/></svg></button></form>
@@ -133,7 +133,9 @@
     <div id="fps" class="hidden"></div>
     <div id="boss" class="hidden"><b>Colosse</b><div><i id="boss-fill"></i></div></div>
     <div id="joy" class="joy hidden" aria-label="Joystick : avancer, reculer, pas de côté"><i></i></div>
-    <div id="ctl-panel" class="ctl-panel no-look hidden"><b>Commandes</b><div class="ctl"></div><button id="btn-ctl-close" class="btn primary">Fermer</button></div>
+    <div id="ctl-panel" class="ctl-panel no-look hidden"><div class="panel-head"><b>Réglages</b><button id="btn-ctl-close" class="btn toxic">Reprendre</button></div><div id="panel-box" class="set-box"></div></div>
+    <div id="captions" role="status"></div>
+    <div id="streak"><b></b><span></span></div>
     <div id="align-box" class="align-box hidden">
       <b>Lieu fermé : aligne-toi sur l'hôte</b>
       <p>Place-toi juste à droite de l'hôte, regarde dans la même direction que lui, puis touche « Aligné ».</p>
@@ -214,7 +216,7 @@
             </div>
           </div>
         </div>
-        <p id="play-note" class="note"></p>
+        <div class="play-foot"><p id="play-note" class="note"></p><button id="btn-play-rules" type="button" class="link">Changer les règles</button></div>
         <p id="play-error" class="error"></p>
         <button id="btn-go" class="btn primary big toxic">Commencer</button>
       </div>
@@ -291,18 +293,15 @@
   <!-- Réglages -->
   <section id="screen-settings" class="screen hidden">
     <div class="shell">
-      <div class="card scroll">
-        <h2>Réglages</h2>
-        <label class="field"><span>Langue</span>
-          <select id="set-lang"><option value="fr">Français</option><option value="ary">الدارجة</option><option value="ar">العربية</option></select></label>
-        <div class="ctl"></div>
-        <label class="field"><span>Qualité d'image</span>
-          <select id="set-quality"><option value="auto">Automatique</option><option value="high">Haute</option><option value="low">Basse (téléphone lent)</option></select></label>
-        <label class="check"><input type="checkbox" id="set-fps"><span>Afficher les images par seconde (FPS)</span></label>
-        <button id="btn-tuto" class="btn">Revoir le tutoriel (30 s)</button>
-        <button id="btn-install" class="btn">Installer sur l'écran d'accueil</button>
-        <p id="install-note" class="note"></p>
-        <button class="btn back">Retour</button>
+      <div class="card set-card">
+        <div class="play-head"><button id="set-back" class="btn icon" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><h2>Réglages</h2></div>
+        <div id="settings-box" class="set-box"></div>
+        <div id="set-more">
+          <label class="field"><span>Langue</span>
+            <select id="set-lang"><option value="fr">Français</option><option value="ary">الدارجة</option><option value="ar">العربية</option></select></label>
+          <div class="row"><button id="btn-tuto" class="btn">Revoir le tutoriel (30 s)</button><button id="btn-install" class="btn">Installer sur l'écran d'accueil</button></div>
+          <p id="install-note" class="note"></p>
+        </div>
       </div>
     </div>
   </section>
@@ -460,8 +459,10 @@
               </select>
             </label>
           </div>
+          <button id="btn-rules" type="button" class="btn hidden">Changer les règles zombies</button>
           <button id="btn-start" class="btn primary big">Lancer la partie</button>
         </div>
+        <ul id="rules-line" class="rules-line hidden"></ul>
         <p id="lobby-wait" class="note">En attente de l'hôte…</p>
         <p id="lobby-error" class="error"></p>
       </div>

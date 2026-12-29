@@ -3,6 +3,7 @@
 // recul, rechargement animé, douilles éjectées, flamme et fumée à la bouche.
 
 import * as THREE from 'three';
+import { opt } from './settings.js';
 import { BUILDERS, makeEnvironment, shellMesh } from './guns.js';
 
 // Taille à l'écran (longueur de l'arme dans la scène) et position de repos.
@@ -15,6 +16,9 @@ const VIEW = {
 };
 // Recul par arme : force du coup, montée, retour.
 const KICK = { pistol: 1.0, rifle: 0.55, shotgun: 1.8, sniper: 1.6 };
+
+// Finitions : couleur posée sur le métal et le polymère (réglage « Finition des armes »).
+const SKINS = { sand: [0xb08a55, 0.75, 0.35, 0.55], virus: [0x4f8a26, 0.7, 0.6, 0.38], gold: [0xd9a63a, 0.85, 1, 0.26], blood: [0x8f1a16, 0.75, 0.6, 0.35], blue: [0x2347b8, 0.8, 0.6, 0.34] };
 
 function flashTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -96,12 +100,24 @@ export function createWeaponView(canvas) {
 
   const st = { key: 'rifle', kick: 0, kickV: 0, roll: 0, rollV: 0, reloadT: -1, reloadMs: 2000, reloadStart: 0, cycleT: 1, swap: 0, aim: 0, aiming: false, scoped: false, flashUntil: 0, last: 0, w: 0, h: 0, visible: true, sway: 0 };
 
+  let skin = 'steel'; const metals = new Map();
+  function applySkin() {
+    skin = opt.gunSkin; const S = SKINS[skin];
+    for (const g of Object.values(guns)) g.root.traverse((o) => {
+      const m = o.material; if (!m?.isMeshStandardMaterial || m.map || m.transparent || m.metalness === 1 && !metals.has(m)) return;
+      if (!metals.has(m)) metals.set(m, { c: m.color.clone(), metalness: m.metalness, roughness: m.roughness });
+      const b = metals.get(m); if (b.c.r + b.c.g + b.c.b < 0.02) return; // caoutchouc
+      m.color.copy(b.c); m.metalness = b.metalness; m.roughness = b.roughness;
+      if (S) { m.color.lerp(new THREE.Color(S[0]), S[1]); m.metalness = S[2]; m.roughness = S[3]; }
+    });
+  }
+
   let low = false;
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (!w || !h || (w === st.w && h === st.h)) return;
-    st.w = w; st.h = h;
-    renderer.setPixelRatio(low ? 0.8 : Math.min(window.devicePixelRatio || 1, 1.5));
+    if (!w || !h || (w === st.w && h === st.h && st.res === opt.res)) return;
+    st.w = w; st.h = h; st.res = opt.res;
+    renderer.setPixelRatio((low ? 0.8 : Math.min(window.devicePixelRatio || 1, 1.5)) * opt.res / 100);
     renderer.setSize(w, h, false);
     // À la verticale : champ plus large et arme ramenée vers le centre, sinon elle sort de l'écran.
     camera.aspect = w / h; camera.fov = w < h ? 80 : 50; camera.updateProjectionMatrix();
@@ -109,6 +125,7 @@ export function createWeaponView(canvas) {
   }
 
   function ejectShell() {
+    if (!opt.shells) return;
     const g = guns[st.key];
     let sh = shells.find((x) => !x.alive && x.kind === (st.key === 'shotgun' ? 'shotgun' : 'brass'));
     if (!sh) {
@@ -123,6 +140,7 @@ export function createWeaponView(canvas) {
     sh.spin.set(Math.random() * 20, Math.random() * 20, Math.random() * 20);
   }
   function puff() {
+    if (!opt.smoke) return;
     const g = guns[st.key];
     let p = puffs.find((x) => !x.alive);
     if (!p) { if (puffs.length > 10) return; p = { sprite: new THREE.Sprite(smokeMat.clone()), alive: false }; scene.add(p.sprite); puffs.push(p); }
@@ -157,9 +175,13 @@ export function createWeaponView(canvas) {
     },
     setAim(aiming, scoped) { st.aiming = aiming; st.scoped = scoped; },
     swap() { st.swap = 1; },
-    setVisible(v) { st.visible = v; },
+    setVisible(v) { st.visible = v && opt.gunShow; },
+    // Marche : phase et force du balancement (js/main.js).
+    setWalk(phase, force) { st.walk = phase; st.walkF = force; },
     update(now) {
       resize();
+      if (skin !== opt.gunSkin) applySkin();
+      renderer.toneMappingExposure = 1.3 * opt.expo / 100;
       const dt = Math.min(0.05, (now - (st.last || now)) / 1000); st.last = now;
       const ease = (cur, target, speed) => cur + (target - cur) * Math.min(1, dt * speed);
       // Recul : ressort amorti (monte vite, revient en douceur).
@@ -176,13 +198,14 @@ export function createWeaponView(canvas) {
       const a = st.aim, lerp = (p, q) => p + (q - p) * a;
       const RS = VIEW[st.key]?.rest ?? REST, AM = VIEW[st.key]?.aim ?? AIM;
       st.sway += dt;
-      const breath = (1 - a * 0.7);
+      const breath = (1 - a * 0.7) * opt.sway / 100, wf = (st.walkF || 0) * (1 - a * 0.8), wp = st.walk || 0;
+      const side = (st.side ?? 1) * { right: 1, center: 0.12, left: -1 }[opt.gunSide];
       rig.position.set(
-        lerp(RS.x * (st.side ?? 1), AM.x) + Math.sin(st.sway * 1.1) * 0.003 * breath - tilt * 0.04,
-        lerp(RS.y, AM.y) + Math.sin(st.sway * 2.2) * 0.002 * breath + tilt * 0.015 - st.swap * 0.3 + st.kick * 0.004,
+        lerp(RS.x * side, AM.x) + Math.sin(wp) * 0.012 * wf + Math.sin(st.sway * 1.1) * 0.003 * breath - tilt * 0.04,
+        lerp(RS.y, AM.y) - Math.abs(Math.cos(wp)) * 0.01 * wf + Math.sin(st.sway * 2.2) * 0.002 * breath + tilt * 0.015 - st.swap * 0.3 + st.kick * 0.004,
         lerp(RS.z, AM.z) + st.kick * 0.03,
       );
-      rig.rotation.set(lerp(RS.rx, AM.rx) + st.kick * 0.09 + tilt * 0.14, lerp(RS.ry, AM.ry) + tilt * 0.1, st.roll * 0.05 + tilt * 0.42);
+      rig.rotation.set(lerp(RS.rx, AM.rx) + st.kick * 0.09 + tilt * 0.14, lerp(RS.ry * Math.sign(side), AM.ry) + tilt * 0.1, st.roll * 0.05 + tilt * 0.42);
 
       // Pièces mobiles
       const g = guns[st.key], P = g.parts, R = g.rest;
@@ -218,12 +241,13 @@ export function createWeaponView(canvas) {
       }
 
       // Flamme et lumière
-      const flashing = now < st.flashUntil;
+      const flashing = now < st.flashUntil && opt.muzzle;
+      flash.material.opacity = 0.25 + 0.75 * opt.flashPow / 100;
       flash.visible = flashSide.visible = flashing;
       flash.position.copy(g.muzzle).applyMatrix4(g.holder.matrix); flashSide.position.copy(flash.position);
       flash.position.z -= 0.02; flashSide.position.z -= 0.04;
       rig.updateMatrixWorld();
-      flashLight.intensity = flashing ? 4 : 0; flashLight.position.copy(g.holder.localToWorld(g.muzzle.clone()));
+      flashLight.intensity = flashing ? 4 * opt.flashPow / 100 : 0; flashLight.position.copy(g.holder.localToWorld(g.muzzle.clone()));
 
       // Douilles : gravité, rebond, disparition
       for (const sh of shells) {

@@ -2,9 +2,12 @@
 // Tous les sons sont générés à la volée par la Web Audio API : aucun
 // enregistrement tiers, donc aucun droit d'auteur à gérer.
 
+import { opt } from './settings.js';
+
 let ctx = null;
 let noiseBuf = null;
 let dest = null; // nœud de sortie du son en cours (volume / panoramique)
+let level = 1;   // volume du son en cours, pour l'écho
 let wet = null;  // envoi vers l'écho (réverbération extérieure générée)
 
 // Réponse impulsionnelle synthétique : bruit qui décroît (écho de plein air).
@@ -78,7 +81,7 @@ function burst(dur, freq, gain, type = 'lowpass', delay = 0, send = 0, q = 0.7) 
   const g = ctx.createGain(); const t = ctx.currentTime + delay;
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   src.connect(f).connect(g).connect(dest || ctx.destination);
-  if (send && wet) { const s2 = ctx.createGain(); s2.gain.value = send; g.connect(s2).connect(wet); }
+  if (send && wet) { const s2 = ctx.createGain(); s2.gain.value = send * level * (opt.echo / 100); g.connect(s2).connect(wet); }
   src.start(t, Math.random() * 0.5, dur + 0.05);
 }
 // Coup de feu : claquement supersonique, corps, souffle grave, écho.
@@ -143,6 +146,13 @@ const SOUNDS = {
     [0.3, 0.55, 1.3, 1.55, 2.3, 2.55].forEach((d, i) => tone(i % 2 ? 50 : 60, 35, 0.16, 0.45, 'sine', d));
     noise(1.2, 2400, 0.12, 'bandpass'); growl(65, 1.6, 0.25, 1.4);
   },
+  // Pas, cœur, bruits lointains
+  tick() { SOUNDS.beep(); },
+  step() { burst(0.07, 420 + Math.random() * 160, 0.22, 'lowpass', 0, 0.1); burst(0.05, 2200, 0.04, 'bandpass', 0.03, 0, 1.5); },
+  heart() { tone(62, 40, 0.14, 0.7); tone(52, 34, 0.16, 0.55, 'sine', 0.19); },
+  dog() { for (const d of [0, 0.32, 0.9]) { burst(0.12, 700, 0.05, 'bandpass', d, 0.9, 3); tone(420, 260, 0.11, 0.02, 'sawtooth', d); } },
+  horn() { tone(98, 96, 2.4, 0.09, 'sawtooth'); tone(147, 145, 2.4, 0.04, 'triangle'); },
+  gust() { burst(1.6, 520, 0.1, 'bandpass', 0, 0.4, 0.8); burst(2.2, 380, 0.08, 'bandpass', 0.7, 0.4, 0.8); },
   secret() { noise(0.4, 2400, 0.15, 'bandpass'); [440, 554, 659, 880].forEach((f, i) => tone(f, f, 0.3, 0.2, 'sine', 0.3 + i * 0.16)); },
 };
 
@@ -151,30 +161,72 @@ const SOUNDS = {
 // Contexte audio partagé (pour la musique de la cinématique). null tant que le son n'est pas débloqué.
 export function audioCtx() { return ctx; }
 
+// Volume réglé par le joueur pour chaque famille de sons.
+const FAMILY = {
+  volGuns: ['pistol', 'rifle', 'sniper', 'shotgun', 'empty', 'ricochet', 'reload', 'magout', 'magin', 'rack', 'slide', 'bolt', 'pump', 'shell', 'swap'],
+  volZ: ['groan', 'zattack', 'zhit', 'zdie', 'wave'],
+  volMe: ['hurt', 'heal', 'dead', 'heart', 'hit', 'head', 'kill'],
+  volStep: ['step'], volStory: ['story', 'secret'], volAmb: ['dog', 'horn', 'gust'],
+};
+const familyOf = Object.fromEntries(Object.entries(FAMILY).flatMap(([k, list]) => list.map((n) => [n, k])));
+const MUTED = { hit: 'hitSnd', zhit: 'hitSnd', head: 'headSnd', tick: 'beeps' };
+
 export function play(name, opts = null) {
-  if (!ctx || ctx.state !== 'running') return;
+  if (!ctx || ctx.state !== 'running' || (MUTED[name] && !opt[MUTED[name]])) return;
+  level = (opt.vol / 100) * (opt[familyOf[name] || 'volUi'] / 100) * Math.max(0, Math.min(1, opts?.vol ?? 1));
+  if (!(level > 0)) return;
   try {
-    if (opts) {
-      const g = ctx.createGain(); g.gain.value = Math.max(0, Math.min(1, opts.vol ?? 1));
-      if (opts.at) {
-        // Son 3D (HRTF) : au casque, on entend si le zombie est devant, derrière, à gauche ou à droite.
-        const p = ctx.createPanner(); p.panningModel = 'HRTF'; p.rolloffFactor = 0; // volume déjà réglé par la distance
-        const [x, y, z] = opts.at;
-        if (p.positionX) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; } else p.setPosition(x, y, z);
-        // Derrière : un peu étouffé, pour s'entendre aussi sur un haut-parleur.
-        const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = z > 0 ? 1500 : 16000;
-        g.connect(f).connect(p).connect(ctx.destination);
-      } else if (opts.pan && ctx.createStereoPanner) {
-        const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, opts.pan));
-        g.connect(p); p.connect(ctx.destination);
-      } else g.connect(ctx.destination);
-      dest = g;
-    }
+    const g = ctx.createGain(); g.gain.value = level;
+    if (opts?.at && opt.spatial) {
+      // Son 3D (HRTF) : au casque, on entend si le zombie est devant, derrière, à gauche ou à droite.
+      const p = ctx.createPanner(); p.panningModel = 'HRTF'; p.rolloffFactor = 0; // volume déjà réglé par la distance
+      const [x, y, z] = opts.at;
+      if (p.positionX) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; } else p.setPosition(x, y, z);
+      // Derrière : un peu étouffé, pour s'entendre aussi sur un haut-parleur.
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = z > 0 && opt.muffle ? 1500 : 16000;
+      g.connect(f).connect(p).connect(ctx.destination);
+    } else g.connect(ctx.destination);
+    dest = g;
     SOUNDS[name]?.();
   } catch { /* ignore */ }
-  dest = null;
+  dest = null; level = 1;
 }
 
-export function buzz(pattern) {
-  try { navigator.vibrate?.(pattern); } catch { /* ignore */ }
+// ---------- Ambiance du lieu : vent ou mer en boucle, et de temps en temps un bruit lointain ----------
+const AMBIENT = {
+  medina: { f: 420, gain: 0.05, wave: 0.11, far: ['dog', 'gust'] },
+  port: { f: 300, gain: 0.09, wave: 0.16, far: ['horn', 'gust'] },
+  kasbah: { f: 620, gain: 0.07, wave: 0.07, far: ['gust'] },
+};
+let amb = null, ambKind = null;
+export function setAmbience(kind) {
+  ambKind = AMBIENT[kind] ? kind : null;
+  if (amb && amb.kind !== ambKind) { const a = amb; amb = null; clearTimeout(a.timer); try { a.out.gain.setTargetAtTime(0, ctx.currentTime, 0.3); setTimeout(() => { a.src.stop(); a.lfo.stop(); }, 1500); } catch { /* ignore */ } }
+  if (!ambKind || amb || !ctx) return;
+  try {
+    const A = AMBIENT[ambKind], src = ctx.createBufferSource(), len = ctx.sampleRate * 5, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    for (let i = 0, n = ctx.sampleRate / 2; i < n; i++) { const k = i / n; d[i] = d[i] * Math.sqrt(k) + d[len - n + i] * Math.sqrt(1 - k); } // raccord sans clic
+    src.buffer = buf; src.loop = true; src.loopEnd = 4.5;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = A.f;
+    const swell = ctx.createGain(); swell.gain.value = 0.65;
+    const lfo = ctx.createOscillator(); lfo.frequency.value = A.wave; const depth = ctx.createGain(); depth.gain.value = 0.35; lfo.connect(depth).connect(swell.gain);
+    const out = ctx.createGain(); out.gain.value = 0;
+    src.connect(f).connect(swell).connect(out).connect(ctx.destination); src.start(); lfo.start();
+    amb = { kind: ambKind, src, lfo, out, base: A.gain, timer: 0 };
+    const far = () => { if (!amb) return; amb.timer = setTimeout(() => { if (amb && !document.hidden) play(A.far[Math.floor(Math.random() * A.far.length)]); far(); }, 14000 + Math.random() * 22000); };
+    far(); tuneAmbience();
+  } catch { amb = null; }
+}
+// Volume de l'ambiance (réglages). on = false : silence pendant une pause.
+export function tuneAmbience(on = true) {
+  if (amb) amb.out.gain.setTargetAtTime(on ? amb.base * (opt.vol / 100) * (opt.volAmb / 60) : 0, ctx.currentTime, 0.4);
+}
+
+// Vibration. kind : 'fire' (tir), 'hurt' (coup reçu) ou 'ui' (messages, objets) ; chacune se coupe dans les réglages.
+const BUZZ = { fire: 'vibFire', hurt: 'vibHurt', ui: 'vibUi' };
+export function buzz(pattern, kind = 'ui') {
+  if (!opt.vib || !opt[BUZZ[kind]]) return;
+  const k = opt.vibPow / 100, p = Array.isArray(pattern) ? pattern.map((v, i) => (i % 2 ? v : Math.round(v * k))) : Math.round(pattern * k);
+  try { navigator.vibrate?.(p); } catch { /* ignore */ }
 }
