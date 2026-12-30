@@ -94,6 +94,41 @@ export function createWeaponView(canvas) {
     guns[key] = { ...g, holder, scale: s, muzzle: toHolder(g.muzzle), eject: toHolder(g.eject), rest };
   }
 
+  // Viseur à point rouge : un cadre posé sur l'arme ; en visant, il vient au centre de l'écran.
+  // Le point est toujours au centre exact, comme sur un vrai viseur (il ne dépend pas de l'arme).
+  const SIGHT = { pistol: { z: -0.05, k: 0.8 }, rifle: { z: -0.24, k: 1 }, shotgun: { z: -0.2, k: 1 } };
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x1b1e21, roughness: 0.5, metalness: 0.4 });
+  const glassMat = new THREE.MeshBasicMaterial({ color: 0x7fb7d8, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide });
+  function sightGroup(k) {
+    const g = new THREE.Group(), W = 0.036 * k, H = 0.03 * k, T = 0.0032 * k, D = 0.012 * k;
+    const bar = (w, h, d, x, y, z = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), frameMat); m.position.set(x, y, z); g.add(m); };
+    bar(W + T * 2, T, D, 0, H / 2 + T / 2); bar(T, H, D, -W / 2 - T / 2, 0); bar(T, H, D, W / 2 + T / 2, 0); bar(W + T * 2, 0.008 * k, 0.04 * k, 0, -H / 2 - 0.004 * k, 0.01 * k);
+    g.add(new THREE.Mesh(new THREE.PlaneGeometry(W, H), glassMat)); return g;
+  }
+  for (const [key, S] of Object.entries(SIGHT)) {
+    const g = guns[key], b = new THREE.Box3().setFromObject(g.root); // porteur encore à l'origine
+    g.sight = sightGroup(S.k); g.sightY = b.max.y + 0.018 * S.k; g.sight.position.set(0, g.sightY, S.z); g.holder.add(g.sight);
+  }
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0046, 20), new THREE.MeshBasicMaterial({ color: 0xff2414, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
+  dot.position.z = -0.7; dot.renderOrder = 12; dot.visible = false; scene.add(dot);
+
+  // Compteur de munitions tenu à côté de l'arme : le bas de l'écran reste libre.
+  const ac = document.createElement('canvas'); ac.width = 256; ac.height = 128;
+  const ammoTex = new THREE.CanvasTexture(ac); ammoTex.colorSpace = THREE.SRGBColorSpace;
+  const ammoMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.05), new THREE.MeshBasicMaterial({ map: ammoTex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
+  ammoMesh.renderOrder = 11; ammoMesh.visible = false; scene.add(ammoMesh);
+  let ammoKey = '';
+  function drawAmmo(cur, res, mag) {
+    const css = getComputedStyle(document.documentElement), low = cur <= mag * 0.25, ink = low ? css.getPropertyValue('--danger').trim() || '#ff4b3a' : '#fff', key = `${cur}/${res}/${ink}`;
+    if (key === ammoKey) return; ammoKey = key;
+    const x = ac.getContext('2d'); x.clearRect(0, 0, 256, 128);
+    x.fillStyle = 'rgba(8,10,12,.62)'; x.beginPath(); x.roundRect?.(4, 4, 248, 120, 22); x.fill();
+    x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(22, 104, 212, 8); x.fillStyle = ink; x.fillRect(22, 104, 212 * Math.max(0, Math.min(1, cur / mag)), 8);
+    x.textBaseline = 'alphabetic'; x.fillStyle = ink; x.font = '800 78px system-ui, sans-serif'; x.textAlign = 'right'; x.fillText(cur, 142, 88);
+    x.fillStyle = 'rgba(255,255,255,.75)'; x.font = '600 40px system-ui, sans-serif'; x.textAlign = 'left'; x.fillText(res === Infinity || res == null ? '∞' : res, 156, 88);
+    ammoTex.needsUpdate = true;
+  }
+
   // Douilles et fumée (réserves réutilisées).
   const shells = [], puffs = [];
   const smokeMat = new THREE.SpriteMaterial({ map: smokeTexture(), transparent: true, depthWrite: false, opacity: 0 });
@@ -173,6 +208,8 @@ export function createWeaponView(canvas) {
     setReloading(on, ms) {
       if (on) { st.reloadT = 0; st.reloadStart = performance.now(); st.reloadMs = ms || 2000; } else st.reloadT = -1;
     },
+    // Munitions affichées sur l'arme (chargeur, réserve, taille du chargeur).
+    setAmmo(cur, res, mag) { drawAmmo(cur, res, mag); },
     setAim(aiming, scoped) { st.aiming = aiming; st.scoped = scoped; },
     swap() { st.swap = 1; },
     setVisible(v) { st.visible = v && opt.gunShow; },
@@ -205,6 +242,17 @@ export function createWeaponView(canvas) {
         lerp(RS.y, AM.y) - Math.abs(Math.cos(wp)) * 0.01 * wf + Math.sin(st.sway * 2.2) * 0.002 * breath + tilt * 0.015 - st.swap * 0.3 + st.kick * 0.004,
         lerp(RS.z, AM.z) + st.kick * 0.03,
       );
+      // Avec le point rouge, l'arme monte jusqu'à ce que le cadre soit devant l'œil.
+      const sg = guns[st.key], red = opt.redDot && !!sg.sight;
+      if (sg.sight) sg.sight.visible = red;
+      if (red) rig.position.y += (-sg.sightY - AM.y) * a;
+      const onGun = opt.ammoShow !== 'hud' && st.reloadT < 0; ammoMesh.visible = onGun;
+      if (onGun) {
+        // Place en fraction d'écran, à côté du canon ; il bouge avec le recul et la marche.
+        const Z = 0.5, hh = Math.tan(camera.fov * Math.PI / 360) * Z, hw = hh * camera.aspect, tall = st.side < 1, L = opt.gunSide === 'left' ? 1 : -1;
+        ammoMesh.position.set(hw * (tall ? (opt.lefty ? 0.2 : -0.2) : lerp(-L * 0.13, 0.2)) + Math.sin(wp) * 0.006 * wf, hh * (tall ? -0.54 : lerp(-0.74, -0.6)) + st.kick * 0.004 - st.swap * 0.1, -Z);
+        ammoMesh.scale.setScalar((tall ? 0.85 : 1) * opt.ammoSize / 100); ammoMesh.rotation.set(0, L * -0.18 * (1 - a), 0);
+      }
       rig.rotation.set(lerp(RS.rx, AM.rx) + st.kick * 0.09 + tilt * 0.14, lerp(RS.ry * Math.sign(side), AM.ry) + tilt * 0.1, st.roll * 0.05 + tilt * 0.42);
 
       // Pièces mobiles
@@ -265,6 +313,7 @@ export function createWeaponView(canvas) {
         p.sprite.material.opacity = Math.max(0, 0.5 * (1 - p.t / 0.9));
         if (p.t > 0.9) { p.alive = false; p.sprite.material.opacity = 0; }
       }
+      dot.visible = red && a > 0.75 && st.reloadT < 0; dot.position.y = 0;
       const show = st.visible && !(st.scoped && st.aim > 0.5);
       canvas.style.opacity = show ? 1 : 0;
       if (show || flashing) renderer.render(scene, camera);

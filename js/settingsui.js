@@ -1,5 +1,5 @@
 // Écran Réglages : catégories, recherche, profils, et effets sur la page (variables et classes CSS).
-import { CATS, SETTINGS, BY_ID, PRESETS, THEMES, opt, tone, changedOpt, cleanValue, encodeOpt, decodeOpt, searchOpt, showValue } from './settings.js';
+import { CATS, SETTINGS, BY_ID, PRESETS, LEVELS, THEMES, opt, tone, changedOpt, cleanValue, encodeOpt, decodeOpt, searchOpt, showValue } from './settings.js';
 import { t as tr } from './i18n.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -28,6 +28,7 @@ export function applyPage() {
   v('view-filter', f || 'none');
   v('cam-filter', `brightness(${opt.camLight / 100}) saturate(${opt.camSat / 100}) ${TINTS[opt.camTint]}`);
   for (const k of HIDE) body.classList.toggle(`no-${k}`, !opt[k]);
+  body.classList.toggle('is-gunAmmo', opt.ammoShow === 'gun' && opt.gunShow);
   for (const k of ON) body.classList.toggle(`is-${k}`, opt[k]);
   for (const k of ['full', 'cross', 'dot', 'circle', 'none']) body.classList.toggle(`x-${k}`, opt.xStyle === k);
 }
@@ -63,6 +64,7 @@ export function mountSettings(box, o) {
       <div class="set-name"><span>${s.name}</span>${s.type === 'num' ? `<b>${showValue(s, opt[s.id])}</b>` : ''}<button type="button" class="undo" data-undo="${s.id}" aria-label="Valeur d'origine">↺</button></div>
       ${control(s)}${s.hint ? `<small>${s.hint}</small>` : ''}</div>`;
   const preview = () => `<div class="set-preview" aria-hidden="true"><div class="xh">${XH}</div><div class="xh hot on-target">${XH}</div></div>`;
+  const levels = () => `<div class="set-row"><div class="set-name"><span>Niveau d'image</span></div><div class="ctl-seg" role="group" aria-label="Niveau d'image">${Object.entries(LEVELS).map(([k, p]) => { const on = Object.entries(p.set).every(([id, v]) => opt[id] === v); return `<button type="button" data-level="${k}" class="${on ? 'on' : ''}" aria-pressed="${on}">${p.name}</button>`; }).join('')}</div></div>`;
   const home = () => `<h3>Profils</h3><p class="note">Un profil change plusieurs réglages d'un coup. Tu peux ensuite tout ajuster.</p>
       <div class="set-presets">${Object.entries(PRESETS).map(([k, p]) => `<button type="button" data-preset="${k}" class="${Object.entries(p.set).every(([id, v]) => opt[id] === v) ? 'on' : ''}"><b>${p.name}</b><small>${p.hint}</small></button>`).join('')}</div>
       <h3>Mes réglages</h3><p class="note set-count">${`${Object.keys(changedOpt()).length} réglages modifiés sur ${SETTINGS.length}.`}</p>
@@ -84,7 +86,7 @@ export function mountSettings(box, o) {
       const hits = searchOpt(q, tr).filter((s) => cats.includes(s.cat));
       list.innerHTML = hits.length ? hits.map((s, i) => `${i === 0 || hits[i - 1].cat !== s.cat ? `<h3>${CATS[s.cat]}</h3>` : ''}${row(s)}`).join('') : '<p class="note">Aucun réglage trouvé.</p>';
     } else if (cur === 'home') list.innerHTML = home();
-    else list.innerHTML = `<h3>${CATS[cur]}</h3>${o.note?.[cur] ? `<p class="note">${o.note[cur]}</p>` : ''}${cur === 'aim' ? preview() : ''}${SETTINGS.filter((s) => s.cat === cur).map(row).join('')}
+    else list.innerHTML = `<h3>${CATS[cur]}</h3>${o.note?.[cur] ? `<p class="note">${o.note[cur]}</p>` : ''}${cur === 'aim' ? preview() : ''}${cur === 'gfx' ? levels() : ''}${SETTINGS.filter((s) => s.cat === cur).map(row).join('')}
       <button type="button" class="link" data-act="resetcat">Remettre cette page à zéro</button>`;
     if (tail && !q && cur === 'home') { list.append(tail); tail.classList.remove('hidden'); }
     count();
@@ -117,6 +119,7 @@ export function mountSettings(box, o) {
     else if (d.v !== undefined && d.k) set({ [d.k]: d.v });
     else if (d.step) set({ [d.k]: opt[d.k] + +d.step * BY_ID[d.k].step });
     else if (b.classList.contains('sw')) set({ [d.k]: !opt[d.k] });
+    else if (d.level) { set(LEVELS[d.level].set); draw(); }
     else if (d.preset) { set(PRESETS[d.preset].set); draw(); say(`Profil « ${PRESETS[d.preset].name} » appliqué.`); }
     else if (d.act === 'resetcat') { set(Object.fromEntries(SETTINGS.filter((s) => s.cat === cur).map((s) => [s.id, s.def]))); draw(); }
     else if (d.act === 'reset') {

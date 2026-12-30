@@ -60,6 +60,7 @@ yes('xHot', 'Viseur rouge sur un ennemi', true);
 yes('hitMark', 'Marque quand tu touches', true);
 num('hitSize', 'Taille de la marque', 100, 60, 200, 10, '%');
 yes('targetLabel', 'Nom de la cible', true);
+yes('redDot', 'Point rouge sur l\'arme', true, 'Un vrai viseur à point rouge quand tu vises.');
 one('scopeColor', 'Couleur de la lunette', 'black', { black: 'Noir', red: 'Rouge', green: 'Vert' });
 num('scopeMask', 'Noir autour de la lunette', 100, 40, 100, 5, '%');
 
@@ -89,6 +90,7 @@ num('arrowsN', 'Flèches vers les zombies, par côté', 3, 0, 5, 1);
 num('arrowsDist', 'Distance des flèches', 45, 10, 60, 5, 'm');
 yes('bossBar', 'Barre de vie du Colosse', true);
 yes('teamBox', 'Vie des équipiers', true);
+one('ammoShow', 'Munitions affichées', 'gun', { hud: 'En bas de l\'écran', gun: 'Sur l\'arme', both: 'Les deux' });
 num('ammoSize', 'Taille des munitions', 100, 80, 150, 5, '%');
 num('toastTime', 'Durée des messages', 100, 50, 200, 10, '%');
 yes('hints', 'Conseils pendant la partie', true);
@@ -108,6 +110,10 @@ num('dist', 'Distance d\'affichage', 100, 50, 130, 10, '%');
 num('torch', 'Lampe torche', 100, 0, 200, 10, '%');
 yes('lamps', 'Les lanternes éclairent les zombies', true);
 yes('shadows', 'Ombres au sol', true);
+yes('softShadow', 'Ombres réelles', false, 'L\'ombre suit les gestes du zombie, aussi sur le vrai sol. Plus lourd.');
+num('relief', 'Relief des murs et du sol', 100, 0, 200, 10, '%');
+num('shine', 'Pierres mouillées', 60, 0, 200, 10, '%');
+num('rim', 'Contour lumineux des zombies', 40, 0, 200, 10, '%');
 yes('eyes', 'Yeux brillants des zombies', true);
 num('dust', 'Poussière dans l\'air', 100, 0, 200, 20, '%');
 one('blood', 'Sang', 'red', { red: 'Rouge', black: 'Noir', green: 'Vert', none: 'Aucun' });
@@ -124,6 +130,7 @@ yes('muzzle', 'Flamme du tir', true);
 yes('gunLight', 'Le tir éclaire le décor', true);
 yes('shells', 'Douilles éjectées', true);
 yes('smoke', 'Fumée du canon', true);
+num('boom', 'Explosions et poussière', 100, 0, 200, 20, '%');
 yes('sparks', 'Étincelles sur les murs', true);
 
 cat = 'snd';
@@ -144,6 +151,7 @@ yes('hitSnd', 'Son quand tu touches', true);
 yes('headSnd', 'Son du tir à la tête', true);
 yes('heart', 'Battements de cœur, vie basse', true);
 yes('chatSnd', 'Son des messages', true);
+yes('droneSnd', 'Bruit des drones', true);
 yes('beeps', 'Bips du compte à rebours', true);
 yes('vib', 'Vibrations', true, 'L\'iPhone ne permet pas les vibrations.');
 num('vibPow', 'Longueur des vibrations', 100, 40, 200, 10, '%');
@@ -221,6 +229,7 @@ one('rBoss', 'Colosse', '5', { 0: 'Jamais', 1: 'Chaque vague', 3: 'Toutes les 3'
 num('rBossHp', 'Vie du Colosse', 100, 50, 300, 25, '%'); rule('rBossHp', 'bossHp');
 num('rRun', 'Part de Coureurs', 100, 0, 300, 25, '%'); rule('rRun', 'run');
 num('rBrute', 'Part de Brutes', 100, 0, 300, 25, '%'); rule('rBrute', 'brute');
+num('rDrone', 'Part de Drones', 100, 0, 300, 25, '%'); rule('rDrone', 'drone');
 num('rDrop', 'Objets laissés par les zombies', 35, 0, 100, 5, '%'); rule('rDrop', 'drop');
 num('rItem', 'Temps entre deux objets', 25, 5, 90, 5, 's'); rule('rItem', 'item');
 num('rItemLife', 'Durée de vie des objets', 75, 15, 180, 15, 's'); rule('rItemLife', 'itemLife');
@@ -246,11 +255,20 @@ export const changedOpt = (o = opt) => Object.fromEntries(L.filter((s) => o[s.id
 
 // ---------- Profils tout faits (les réglages non cités ne changent pas) ----------
 export const PRESETS = {
-  smooth: { name: 'Fluide', hint: 'Téléphone modeste, batterie', set: { quality: 'low', res: 80, dist: 70, dust: 0, grain: 0, lamps: false, shells: false, smoke: false, blur: false, homeFx: false } },
-  beauty: { name: 'Beau', hint: 'Téléphone puissant', set: { quality: 'high', res: 130, dist: 130, dust: 140, lamps: true, shadows: true, eyes: true, shells: true, smoke: true, sparks: true, gunLight: true, blur: true, homeFx: true } },
+  smooth: { name: 'Fluide', hint: 'Téléphone modeste, batterie', set: { quality: 'low', res: 80, dist: 70, dust: 0, grain: 0, lamps: false, shells: false, smoke: false, blur: false, homeFx: false, softShadow: false, relief: 0, shine: 0, rim: 0, boom: 40 } },
+  beauty: { name: 'Beau', hint: 'Téléphone puissant', set: { quality: 'high', res: 130, dist: 130, dust: 140, lamps: true, shadows: true, eyes: true, shells: true, smoke: true, sparks: true, gunLight: true, blur: true, homeFx: true, softShadow: true, relief: 120, shine: 110, boom: 140 } },
   easy: { name: 'Débutant', hint: 'Le jeu t\'aide', set: { assist: 'strong', pull: 130, autoReload: true, autoSwitch: true, autoHeal: true, autoPick: true, hints: true, arrowsN: 5, zBars: 'always', glow: true } },
   pro: { name: 'Expert', hint: 'Sans aide, écran épuré', set: { assist: 'off', snap: false, xStyle: 'dot', xKick: false, hints: false, dmgNum: false, targetLabel: false, arrowsN: 1, glow: false, autoFire: false, bob: 0 } },
   clear: { name: 'Confort', hint: 'Grands textes, moins d\'effets', set: { text: 115, bold: true, contrastUi: true, calm: true, flashPow: 30, captions: true, glow: true, fireSize: 120, btnSize: 115, shake: 0, bob: 0, xSize: 150, xThick: 3 } },
+};
+
+// Niveaux d'image, du plus léger au plus beau (page Graphismes).
+const LOW = { quality: 'low', res: 80, dist: 70, dust: 0, lamps: false, shadows: true, softShadow: false, relief: 0, shine: 0, rim: 0, boom: 40, shells: false, smoke: false, gunLight: false, grain: 0, blur: false };
+const MID = { quality: 'auto', res: 100, dist: 100, dust: 100, lamps: true, shadows: true, softShadow: false, relief: 100, shine: 60, rim: 40, boom: 100, shells: true, smoke: true, gunLight: true, grain: 100, blur: true };
+export const LEVELS = {
+  low: { name: 'Bas', set: LOW }, mid: { name: 'Moyen', set: MID },
+  high: { name: 'Haut', set: { ...MID, quality: 'high', res: 120, softShadow: true, shine: 100, boom: 140 } },
+  ultra: { name: 'Ultra', set: { ...MID, quality: 'high', res: 150, dist: 130, dust: 200, softShadow: true, relief: 130, shine: 130, rim: 60, boom: 200 } },
 };
 
 // ---------- Règles de partie ----------

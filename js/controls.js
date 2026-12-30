@@ -19,7 +19,7 @@ const wrap = (d) => ((d % 360) + 540) % 360 - 180;
 export function aimError(z, me, heading, pitch, eye = 1.45) {
   const dx = z.x - me.x, dy = z.y - me.y, d = Math.max(0.3, Math.hypot(dx, dy)), s = z.scale || 1;
   const yaw = wrap(Math.atan2(dx, dy) * DEG - heading);
-  const p = Math.atan2(BODY_H * s - eye, d) * DEG - pitch;
+  const p = Math.atan2((z.h ?? BODY_H * s) - eye, d) * DEG - pitch;
   return { yaw, pitch: p, off: Math.hypot(yaw, p), r: Math.atan2(BODY_R * s, d) * DEG, d };
 }
 

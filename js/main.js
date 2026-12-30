@@ -11,6 +11,7 @@ import { distanceM, bearingDeg, zoneRadius, isTeamMode, isCoop, toLocal } from '
 import { setVirtualHeading, initCompass, getHeading, getPitch, sensorLive, nudgeHeading, setTouchLook } from './compass.js';
 import { ASSIST, SNAP, pickTarget, snapTarget, pullStep, lookGain, press, bindTouch } from './controls.js';
 import { createZombieView } from './zombies3d.js';
+import { DRONE_H } from './drone3d.js';
 import { applyVoiceVolume, attachVoice, detachVoice, startMic, setMuted, syncVoice, resumeAudio, status as voiceStatus } from './voice.js';
 import { createWeaponView } from './weapon3d.js';
 import { story, INTRO, CHAPTERS, storyHtml } from './story.js';
@@ -1212,7 +1213,7 @@ function feed(html) {
 }
 
 // Sous-titres des sons (accessibilité) : le bruit et sa direction.
-const SOUND_TEXT = { groan: 'Grognement', zattack: 'Un zombie frappe', zdie: 'Un zombie tombe' };
+const SOUND_TEXT = { groan: 'Grognement', zattack: 'Un zombie frappe', zdie: 'Un zombie tombe', drone: 'Un drone approche', dcharge: 'Un drone te vise', boom: 'Explosion' };
 let capT = 0;
 function caption(name, rel) {
   if (!opt.captions || !SOUND_TEXT[name]) return;
@@ -1277,10 +1278,19 @@ function onZombieEvent(ev, id, nm) {
       spatial('zattack', ev.zid);
       if (ev.victim === id) { local.hitBy = ev.zid; local.hitUntil = performance.now() + 900; }
       return true;
+    case 'dcharge':
+      zombieView?.charge(ev.zid, ZOMBIE.kinds.drone.charge, ev.victim); spatial('dcharge', ev.zid);
+      if (ev.victim === id) {
+        local.hitBy = ev.zid; local.hitUntil = performance.now() + ZOMBIE.kinds.drone.charge; buzz([25, 60, 25], 'hurt');
+        if (!local.droneTold) { local.droneTold = true; toast('Un drone te vise : tire dessus ou cache-toi !', 2600); }
+      }
+      return true;
+    case 'dstop': zombieView?.charge(ev.zid, 0); return true;
+    case 'dshot': zombieView?.laser(ev.zid, ev.victim); spatial('dshot', ev.zid); return true;
     case 'zkill': {
       const kind = ZOMBIE.kinds[ev.kind]?.name || 'Zombie';
       feed(`<span class="k">${nm(ev.by)}</span><span class="x${ev.head ? ' head' : ''}">${ev.head ? 'TÊTE' : '›'}</span><span class="v">${kind}</span>`);
-      spatial('zdie', ev.zid);
+      spatial(ZOMBIE.kinds[ev.kind]?.fly ? 'boom' : 'zdie', ev.zid);
       if (ev.by === id) { flashHit('kill'); buzz([40, 30, 60]); streak(performance.now()); if (local.run) { local.run.zk++; if (ev.head) local.run.hs++; } }
       return true;
     }
@@ -1481,7 +1491,7 @@ function renderAmmo() {
   $('ammo-cur').textContent = local.ammo[local.weapon];
   $('ammo-res').textContent = res === Infinity ? '∞' : res;
   $('ammo').classList.toggle('empty', local.ammo[local.weapon] === 0);
-  void w;
+  weaponView?.setAmmo(local.ammo[local.weapon], res, w.mag);
 }
 
 function startReload() {
@@ -1628,7 +1638,7 @@ function fireAtZombies(fx, fy, k, w) {
   if (hit.type === 'wall') { zombieView.impact(hit.point); play('ricochet'); return; }
   const head = hit.head;
   const R = rules();
-  if (R.headOnly && !head) { zombieView.flash(hit.id, false); floater(0, false); return; }
+  if (R.headOnly && !head && !hit.fly) { zombieView.flash(hit.id, false); floater(0, false); return; }
   const dmg = Math.round(w.dmg * (head ? headMult() : HIT_MULT.torso) * R.dmg / 100);
   session?.send({ t: 'zhit', zid: hit.id, dmg, head, weapon: k });
   if (local.run) local.run.hits++;
@@ -1648,7 +1658,7 @@ function fireShotgun(vw, vh, spread, k, w) {
     const [near, far] = w.falloff;
     const f = hit.t <= near ? 1 : hit.t >= far ? 0.25 : 1 - 0.75 * ((hit.t - near) / (far - near));
     const cur = per.get(hit.id) || { dmg: 0, head: false };
-    if (!hit.head && rules().headOnly) continue;
+    if (!hit.head && !hit.fly && rules().headOnly) continue;
     cur.dmg += w.dmg * f * (hit.head ? headMult() : 1) * rules().dmg / 100; cur.head ||= hit.head;
     per.set(hit.id, cur);
   }
@@ -1667,7 +1677,7 @@ const stage = $('stage');
 const dragLook = () => coopMode() && local.inGame && (!sensorLive() || !!local.map);
 const aimables = () => (state?.zombies || []).filter((z) => !z.dead).map((z) => {
   const s = local.zscreen.find((q) => q.id === z.id);
-  return { id: z.id, x: s?.x ?? z.x, y: s?.y ?? z.y, scale: ZOMBIE.kinds[z.kind]?.scale || 1, hidden: !s || s.hidden };
+  return { id: z.id, x: s?.x ?? z.x, y: s?.y ?? z.y, scale: ZOMBIE.kinds[z.kind]?.scale || 1, h: ZOMBIE.kinds[z.kind]?.fly ? DRONE_H : undefined, hidden: !s || s.hidden };
 });
 let aimTarget = null, snap = null;
 const touches = bindTouch({
@@ -2153,16 +2163,21 @@ function coopFrame(now) {
   if (onZombie && opt.autoFire && !local.healStart) tryFire();
   if (opt.autoHeal && canPlay() && !local.healStart && frac < 0.35 && my.heals > 0 && !local.firing && now - local.lastShot > 700) local.healStart = now;
   if (opt.heart && canPlay() && frac <= opt.lowAt / 100 && now - (local.lastHeart || 0) > 950) { local.lastHeart = now; play('heart'); }
-  $('crosshair').classList.toggle('on-target', onZombie);
+  $('crosshair').classList.toggle('on-target', onZombie); document.body.classList.toggle('red-dot', opt.redDot && opt.gunShow && local.aiming && !local.reloading && !WEAPONS[local.weapon].scope);
   $('target-label').textContent = onZombie ? (ZOMBIE.kinds[state.zombies.find((z) => z.id === aim.id)?.kind]?.name ?? '') : '';
   $('target-label').style.color = tone('bad');
   const boss = (state.zombies || []).find((z) => z.kind === 'boss' && !z.dead);
   $('boss').classList.toggle('hidden', !boss);
   if (boss) $('boss-fill').style.width = `${Math.max(0, boss.hp / boss.max) * 100}%`;
+  // Hélices : le drone le plus proche s'entend en continu.
+  if (opt.droneSnd && now - (local.lastDrone || 0) > 820 && !panelOpen) {
+    const d = (state.zombies || []).filter((z) => z.kind === 'drone' && !z.dead).sort((a, b) => Math.hypot(a.x - m.x, a.y - m.y) - Math.hypot(b.x - m.x, b.y - m.y))[0];
+    if (d && Math.hypot(d.x - m.x, d.y - m.y) < 30) { local.lastDrone = now; spatial('drone', d.id); }
+  }
   // Grognements : de temps en temps, un zombie proche se fait entendre.
   if (now - local.lastGroan > (2600 + Math.random() * 2000) * 100 / opt.groans && !panelOpen) {
     local.lastGroan = now;
-    const near = (state.zombies || []).filter((z) => !z.dead && Math.hypot(z.x - m.x, z.y - m.y) < 35);
+    const near = (state.zombies || []).filter((z) => !z.dead && z.kind !== 'drone' && Math.hypot(z.x - m.x, z.y - m.y) < 35);
     if (near.length) spatial('groan', near[Math.floor(Math.random() * near.length)].id);
   }
 }

@@ -146,6 +146,11 @@ const SOUNDS = {
     [0.3, 0.55, 1.3, 1.55, 2.3, 2.55].forEach((d, i) => tone(i % 2 ? 50 : 60, 35, 0.16, 0.45, 'sine', d));
     noise(1.2, 2400, 0.12, 'bandpass'); growl(65, 1.6, 0.25, 1.4);
   },
+  // Drone : hélices, visée qui monte, laser, explosion
+  drone() { for (const [f, g] of [[182, 0.09], [187, 0.08], [366, 0.045]]) { tone(f, f * 1.06, 0.9, g, 'sawtooth'); } burst(0.8, 1500, 0.03, 'bandpass', 0, 0.1, 2); },
+  dcharge() { tone(420, 1500, 1.05, 0.12, 'square'); for (let i = 0; i < 5; i++) tone(1500, 1500, 0.05, 0.12, 'square', 0.35 + i * 0.15); },
+  dshot() { tone(1900, 240, 0.22, 0.35, 'sawtooth'); burst(0.12, 3200, 0.3, 'highpass', 0, 0.5); },
+  boom() { burst(0.5, 900, 0.9, 'lowpass', 0, 0.8); burst(0.9, 260, 0.8, 'lowpass', 0.02, 0.6); tone(95, 30, 0.6, 0.7); burst(0.3, 3200, 0.12, 'bandpass', 0.12, 0.4, 2); },
   // Pas, cœur, bruits lointains
   tick() { SOUNDS.beep(); },
   step() { burst(0.07, 420 + Math.random() * 160, 0.22, 'lowpass', 0, 0.1); burst(0.05, 2200, 0.04, 'bandpass', 0.03, 0, 1.5); },
@@ -164,7 +169,7 @@ export function audioCtx() { return ctx; }
 // Volume réglé par le joueur pour chaque famille de sons.
 const FAMILY = {
   volGuns: ['pistol', 'rifle', 'sniper', 'shotgun', 'empty', 'ricochet', 'reload', 'magout', 'magin', 'rack', 'slide', 'bolt', 'pump', 'shell', 'swap'],
-  volZ: ['groan', 'zattack', 'zhit', 'zdie', 'wave'],
+  volZ: ['groan', 'zattack', 'zhit', 'zdie', 'wave', 'drone', 'dcharge', 'dshot', 'boom'],
   volMe: ['hurt', 'heal', 'dead', 'heart', 'hit', 'head', 'kill'],
   volStep: ['step'], volStory: ['story', 'secret'], volAmb: ['dog', 'horn', 'gust'],
 };

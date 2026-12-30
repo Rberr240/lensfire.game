@@ -997,3 +997,7 @@ body:not(.no-homeFx, .is-calm, .in-game) #screen-home:not(.hidden)::before { ani
 @media (orientation: portrait) { #screen-home::before { background-position: 41% 45%; } .shell.home .brand h1.logo { line-height: 1.02; } }
 @media (orientation: portrait) { .joy { left: calc((14px + var(--safe-l)) / var(--joy-scale, 1)); bottom: calc((222px + var(--safe-b)) / var(--joy-scale, 1)); } #minimap { left: calc((54px + var(--safe-l)) / var(--map-scale, 1)); } }
 body.is-lefty .joy { left: auto; }
+
+/* Munitions et point rouge portés par l'arme : le bas de l'écran et le centre se dégagent. */
+body.is-gunAmmo.in-game:not(.scoped) #ammo-box { visibility: hidden; }
+body.red-dot.aiming #crosshair { opacity: 0; }

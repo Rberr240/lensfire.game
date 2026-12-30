@@ -129,6 +129,30 @@ Brume | الضبابة | الضباب
 Distance d'affichage | مسافة الشوف | مسافة العرض
 Lampe torche | البيل | المصباح اليدوي
 Les lanternes éclairent les zombies | الفنارات كيضويو على الزومبي | الفوانيس تضيء الزومبي
+Ombres réelles | ظل حقيقي | ظلال حقيقية
+L'ombre suit les gestes du zombie, aussi sur le vrai sol. Plus lourd. | الظل كيتبع حركات الزومبي، حتى فالأرض الحقيقية. تقيل شوية. | يتبع الظل حركات الزومبي، حتى على الأرض الحقيقية. أثقل.
+Relief des murs et du sol | بروز الحيوط والأرض | بروز الجدران والأرض
+Pierres mouillées | الحجر المبلل | الحجارة المبللة
+Contour lumineux des zombies | ضو على جناب الزومبي | حدود مضيئة للزومبي
+Explosions et poussière | الانفجارات والغبرة | الانفجارات والغبار
+Munitions affichées | فين يبان القرطاس | مكان عرض الذخيرة
+En bas de l'écran | لتحت فالشاشة | أسفل الشاشة
+Sur l'arme | فوق السلاح | على السلاح
+Les deux | بجوج | الاثنان
+Part de Drones | نسبة الدرونات | نسبة الطائرات المسيّرة
+Point rouge sur l'arme | نقطة حمرا فوق السلاح | نقطة حمراء على السلاح
+Un vrai viseur à point rouge quand tu vises. | مصوب حقيقي بنقطة حمرا ملي كتصوب. | مصوّب حقيقي بنقطة حمراء عند التصويب.
+Bruit des drones | صوت الدرونات | صوت الطائرات المسيّرة
+Niveau d'image | مستوى التصويرة | مستوى الصورة
+Bas | خفيف | منخفض
+Moyen | متوسط | متوسط
+Haut | عالي | عالٍ
+Ultra | ألترا | فائق
+Drone | درون | طائرة مسيّرة
+Un drone approche | درون كيقرب | طائرة مسيّرة تقترب
+Un drone te vise | درون كيصوب عليك | طائرة مسيّرة تصوّب عليك
+Explosion | انفجار | انفجار
+Un drone te vise : tire dessus ou cache-toi ! | درون كيصوب عليك: ضربو ولا تخبا! | طائرة مسيّرة تصوّب عليك: أطلق عليها أو اختبئ!
 Ombres au sol | الظل فالأرض | الظلال على الأرض
 Yeux brillants des zombies | عينين الزومبي كيلمعو | عيون الزومبي اللامعة
 Poussière dans l'air | الغبرة فالهوا | الغبار في الهواء
