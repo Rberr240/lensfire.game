@@ -7,6 +7,9 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from '../vendor/three/utils/SkeletonUtils.js';
 import { loadZombieModel, dressZombie } from './zombiemodel.js';
 import { audioCtx, unlockAudio } from './audio.js';
+import { opt } from './settings.js';
+// Musique et bruitages de la cinématique, au volume choisi dans les réglages.
+const vol = (ctx) => { const g = ctx.createGain(); g.gain.value = opt.vol * opt.volStory / 1e4; g.connect(ctx.destination); return g; };
 
 const DURATION = 37;
 
@@ -63,7 +66,7 @@ function glowTexture(inner, outer) {
 
 // ---------- Musique et sons (Web Audio) ----------
 function makeScore(ctx) {
-  const master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+  const master = ctx.createGain(); master.gain.value = 0; master.connect(vol(ctx));
   const t0 = ctx.currentTime;
   master.gain.linearRampToValueAtTime(0.9, t0 + 2);
   const nodes = [];

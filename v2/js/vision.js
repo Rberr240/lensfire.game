@@ -1,6 +1,7 @@
 // Détection des corps (MediaPipe Pose Landmarker) et test de visée.
 
 import { FilesetResolver, PoseLandmarker } from '../vendor/tasks-vision/vision_bundle.mjs';
+import { opt } from './settings.js';
 import { MODELS, DETECTION, WASM_URL, MAX_BODIES } from './config.js';
 
 let landmarker = null;
@@ -41,9 +42,12 @@ export function initVision() {
   if (loading) return loading;
   loading = (async () => {
     // Sans GPU, le modèle complet serait trop lent : on part directement en lite.
-    try { landmarker = await createLandmarker('full'); modelName = delegateUsed === 'CPU' ? 'full-cpu' : 'full'; }
+    try {
+      if (opt.detModel === 'lite') throw new Error('lite');
+      landmarker = await createLandmarker('full'); modelName = delegateUsed === 'CPU' ? 'full-cpu' : 'full';
+    }
     catch { landmarker = await createLandmarker('lite'); modelName = 'lite'; }
-    if (modelName === 'full-cpu') downgrade();
+    if (modelName === 'full-cpu' && opt.detModel !== 'full') downgrade();
   })();
   loading.catch(() => { loading = null; });
   return loading;
@@ -226,7 +230,7 @@ export function detect(video, zoom = 1) {
   const t0 = performance.now();
   try { res = landmarker.detectForVideo(source, ts); } catch { return trackBodies([], ts); }
   // Mesure de la vitesse : si le téléphone ne suit pas, on passe au modèle lite.
-  if (modelName === 'full' && !switching) {
+  if (modelName === 'full' && !switching && opt.detModel !== 'full') {
     perf.sum += performance.now() - t0; perf.n++;
     if (perf.n >= DETECTION.slowFrames) {
       if (perf.sum / perf.n > DETECTION.slowMs) downgrade();

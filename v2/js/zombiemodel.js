@@ -116,9 +116,13 @@ export function dressSurvivor(root, color, rng = Math.random) {
   gun.position.set(-0.05, -0.02, 0.36); root.getObjectByName('chest')?.add(gun);
 }
 
+// Contour lumineux (réglage) : la silhouette se détache du décor.
+export const RIM = { value: 0.4 };
+const RIM_COLOR = { runner: 0xff5a30, brute: 0x6fb4ff, boss: 0xff2a1a, survivor: 0x000000 };
+
 export function dressZombie(root, kind = 'walker', rng = Math.random, color = null) {
   const L = { ...LOOKS, ...(LOOKS[kind] || {}) }, build = BUILD[kind] || BUILD.walker, mats = [];
-  const u = { uClean: { value: kind === 'survivor' ? 1 : 0 }, uShirt: { value: color ? new THREE.Color(color) : new THREE.Color(pick(L.shirt, rng)) }, uPants: { value: new THREE.Color(pick(L.pants, rng)) }, uSkin: { value: new THREE.Color(...pick(L.skin, rng)) },
+  const u = { uRim: RIM, uRimC: { value: new THREE.Color(RIM_COLOR[kind] ?? 0xa8c4ff) }, uClean: { value: kind === 'survivor' ? 1 : 0 }, uShirt: { value: color ? new THREE.Color(color) : new THREE.Color(pick(L.shirt, rng)) }, uPants: { value: new THREE.Color(pick(L.pants, rng)) }, uSkin: { value: new THREE.Color(...pick(L.skin, rng)) },
     uEye: { value: new THREE.Color(kind === 'boss' ? 0xff3010 : kind === 'runner' ? 0xffa030 : 0xf2e6a0) }, uGlow: { value: kind === 'survivor' ? 0 : kind === 'boss' ? 2.2 : kind === 'runner' ? 0.9 : 0.35 } };
   root.traverse((o) => {
     if (o.isBone) {
@@ -136,7 +140,7 @@ export function dressZombie(root, kind = 'walker', rng = Math.random, color = nu
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest; varying float vReg;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n vRest = position; vReg = floor(color.a * 255.0 + 0.5);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vRest; varying float vReg; uniform vec3 uShirt, uPants, uSkin, uEye; uniform float uGlow, uClean; float zGrain;
+        varying vec3 vRest; varying float vReg; uniform vec3 uShirt, uPants, uSkin, uEye, uRimC; uniform float uGlow, uClean, uRim; float zGrain;
         float zh(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
         float zn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(zh(i), zh(i + vec3(1,0,0)), f.x), mix(zh(i + vec3(0,1,0)), zh(i + vec3(1,1,0)), f.x), f.y),
@@ -152,7 +156,7 @@ export function dressZombie(root, kind = 'walker', rng = Math.random, color = nu
         bool zEye = zr > 3.5 && zr < 4.5; if (zEye) zc = uEye * 0.8;
         diffuseColor.rgb *= zc * 1.05;`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness; if (zEye) roughnessFactor = 0.15; else if (vColor.r > vColor.g * 2.2) roughnessFactor = 0.38; else if (zr < 0.5) roughnessFactor = 0.62;')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n if (zEye) totalEmissiveRadiance += uEye * uGlow;');
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n if (zEye) totalEmissiveRadiance += uEye * uGlow;\n { float e = 1.0 - max(dot(normalize(normal), normalize(vViewPosition)), 0.0); totalEmissiveRadiance += uRimC * uRim * e * e * e * 0.9; }');
     };
     // Relief fin (plis, pores) sans texture : la normale suit le grain.
     const base = m.onBeforeCompile;

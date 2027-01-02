@@ -19,6 +19,9 @@ export const canvasTex = (w, h, draw) => {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 };
 
+// Relief et brillance des pierres, communs à toutes les cartes (réglages du joueur).
+export const LOOK = { relief: { value: 1 }, shine: { value: 0.6 } };
+
 // SUN (facultatif) : { dir: [x, y, hauteur], color }, avec les ombres portées de M.casters [x0, y0, x1, y1, bas, haut].
 // M : plan de la carte (js/maps.js). LAMP_H, LAMP, REACH : hauteur, couleur et portée des lampes ; AMBIENT : clair de lune.
 export function createDecor(M, { LAMP_H, LAMP, AMBIENT, REACH = 11.4, SUN = null }) {
@@ -27,18 +30,22 @@ export function createDecor(M, { LAMP_H, LAMP, AMBIENT, REACH = 11.4, SUN = null
   function litMaterial(opts) {
     const m = new THREE.MeshBasicMaterial({ vertexColors: true, ...opts });
     m.onBeforeCompile = (sh) => {
-      sh.uniforms.uTorch = torch;
+      sh.uniforms.uTorch = torch; sh.uniforms.uRelief = LOOK.relief; sh.uniforms.uShine = LOOK.shine;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aTint; varying vec3 vP; varying vec3 vTint;').replace('#include <project_vertex>', '#include <project_vertex>\nvP = mvPosition.xyz; vTint = aTint;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; varying vec3 vTint; uniform float uTorch;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; varying vec3 vTint; uniform float uTorch, uRelief, uShine;')
         .replace('#include <color_fragment>', `
           vec3 albedo = diffuseColor.rgb;
           #include <color_fragment>
           vec3 dir = normalize(vP); float dist = length(vP);
-          vec3 nn = normalize(cross(dFdx(vP), dFdy(vP)));
+          vec3 n0 = normalize(cross(dFdx(vP), dFdy(vP))), nn = n0;
           float lum = dot(albedo, vec3(.33));
-          nn = normalize(nn - (dFdx(lum) * normalize(dFdx(vP)) + dFdy(lum) * normalize(dFdy(vP))) * 1.05);
+          nn = normalize(nn - (dFdx(lum) * normalize(dFdx(vP)) + dFdy(lum) * normalize(dFdy(vP))) * 1.05 * uRelief);
           float cone = smoothstep(.86, .985, -dir.z);
-          diffuseColor.rgb += albedo * vTint * vec3(1., .95, .84) * uTorch * cone * max(dot(nn, -dir), 0.) * 2.4 / (1. + dist * dist * .035);`);
+          diffuseColor.rgb += albedo * vTint * vec3(1., .95, .84) * uTorch * cone * max(dot(nn, -dir), 0.) * 2.4 / (1. + dist * dist * .035);
+          // Lumière du lieu : creux plus sombres, bosses plus claires, et reflets rasants sur la pierre lisse.
+          float rel = dot(nn - n0, vec3(.35, .8, .5)); diffuseColor.rgb *= 1. + clamp(rel, -.45, .6) * .55 * uRelief;
+          float graze = 1. - max(dot(nn, -dir), 0.); graze *= graze; graze *= graze;
+          diffuseColor.rgb += vColor.rgb * uShine * smoothstep(.05, .32, lum) * graze * .30 / (1. + dist * .06);`);
     };
     m.customProgramCacheKey = () => 'medina-lit';
     return m;

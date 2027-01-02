@@ -32,8 +32,9 @@ export function radarTargets(state, myId, myPos) {
 //   opts.rel     : repères en mètres autour de moi, sans GPS nécessaire
 //                  [{ e, n, color, shape: 'dot' | 'square' | 'house' }] (mode zombies)
 //   opts.area    : carte du lieu en mètres autour de moi { poly: [[e, n]], obs: [{ e, n, w, d, r, tall }], indoor }
+//   opts.facing  : vers où pointe ma flèche (carte orientée nord)
 //   opts.range   : portée affichée (m), sinon celle du radar
-export function drawMinimap(canvas, { state, myId, myPos, heading, scan = 0, now, marks = [], rel = [], area = null, range: rangeOpt = 0 }) {
+export function drawMinimap(canvas, { state, myId, myPos, heading, scan = 0, now, marks = [], rel = [], area = null, range: rangeOpt = 0, facing = 0 }) {
   const size = canvas.clientWidth || 120;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   if (canvas.width !== Math.round(size * dpr)) { canvas.width = canvas.height = Math.round(size * dpr); }
@@ -159,7 +160,8 @@ export function drawMinimap(canvas, { state, myId, myPos, heading, scan = 0, now
 
   // Moi : flèche au centre (pointe vers le haut quand la carte suit la boussole)
   c.fillStyle = '#fff'; c.strokeStyle = 'rgba(0,0,0,.6)'; c.lineWidth = 1;
-  c.beginPath(); c.moveTo(cx, cy - 7); c.lineTo(cx + 5, cy + 5); c.lineTo(cx, cy + 2.5); c.lineTo(cx - 5, cy + 5); c.closePath(); c.fill(); c.stroke();
+  c.save(); c.translate(cx, cy); c.rotate(facing * RAD);
+  c.beginPath(); c.moveTo(0, -7); c.lineTo(5, 5); c.lineTo(0, 2.5); c.lineTo(-5, 5); c.closePath(); c.fill(); c.stroke(); c.restore();
 
   if (!myPos && !rel.length) {
     c.fillStyle = 'rgba(255,255,255,.7)'; c.font = '700 9px system-ui, sans-serif';

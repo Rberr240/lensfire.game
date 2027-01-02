@@ -1,6 +1,8 @@
 // Boussole : direction (cap) vers laquelle pointe la caméra arrière, en degrés
 // depuis le nord. Sert à savoir quel joueur se trouve dans la direction visée.
 
+import { opt } from './settings.js';
+
 let heading = null;
 let pitch = 0;      // inclinaison de la caméra (degrés, + vers le ciel)
 let stamp = 0;
@@ -16,6 +18,9 @@ let lastAbs = 0;      // dernier événement d'orientation absolue reçu
 
 const RAD = Math.PI / 180;
 
+// Part du mouvement suivie à chaque relevé : 0,25 par défaut, moins si le joueur veut une image plus stable.
+const follow = () => (opt.gyroSmooth <= 50 ? 0.6 - 0.007 * opt.gyroSmooth : 0.25 - 0.0038 * (opt.gyroSmooth - 50));
+
 function onOrientation(e) {
   if (touch) return;
   let alpha;
@@ -28,7 +33,7 @@ function onOrientation(e) {
   // Composante verticale de l'axe Z de l'appareil : la caméra arrière regarde
   // vers -Z, donc son élévation vaut asin(-cos(b)·cos(g)).
   const el = Math.asin(Math.max(-1, Math.min(1, -Math.cos(b) * Math.cos(g)))) / RAD;
-  if (rebase || manual) pitch = el; else pitch += (el - pitch) * 0.3;
+  if (rebase || manual) pitch = el; else pitch += (el - pitch) * Math.min(1, follow() * 1.2);
   // Axe Z de l'appareil (sortant de l'écran) exprimé dans le repère est/nord/haut.
   const zx = Math.cos(a) * Math.sin(g) + Math.sin(a) * Math.sin(b) * Math.cos(g);
   const zy = Math.sin(a) * Math.sin(g) - Math.cos(a) * Math.sin(b) * Math.cos(g);
@@ -46,7 +51,7 @@ function onOrientation(e) {
   if (heading === null) heading = h;
   else {
     const d = ((h - heading + 540) % 360) - 180; // lissage sur le plus court chemin
-    heading = (heading + d * 0.25 + 360) % 360;
+    heading = (heading + d * follow() + 360) % 360;
   }
   stamp = Date.now();
 }

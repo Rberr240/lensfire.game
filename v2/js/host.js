@@ -1,6 +1,7 @@
 // Logique de partie, exécutée uniquement sur le téléphone de l'hôte.
 // L'hôte fait autorité : PV, bouclier, éliminations, zone et classement.
 
+import { cleanRules, fullRules, RULE_DEFAULTS } from './settings.js';
 import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ, ZOMBIE, SOLO, SQUADS, ITEMS, MISSIONS, BASE, DIFFICULTY, STORY, BUILTIN, isBuiltin, moveSpeed } from './config.js';
 import { wallBetween, decodeArena, encodeArena, spawnPoint, findPath, nearestWalkable, randomWalkable, maxAliveFor, walkable } from './arena.js';
 
@@ -92,7 +93,7 @@ export class HostGame {
     const s = this.s, d = Date.now() - this.pausedAt; this.pausedAt = 0;
     const shift = (o, ...keys) => { for (const k of keys) if (o[k]) o[k] += d; };
     shift(s, 't0', 'endAt', 'stormAt'); shift(this, 'nextSupply', 'nextWave', 'nextSpawn', 'nextGround');
-    for (const z of s.zombies) shift(z, 'lastAtk', 'deadAt', 'born');
+    for (const z of s.zombies) shift(z, 'lastAtk', 'deadAt', 'born', 'next', 'fireAt');
     for (const it of s.items) shift(it, 'until');
     for (const p of Object.values(s.players)) shift(p, 'respawnAt', 'baseAmmoAt', 'radarUntil');
     this.timer = setInterval(() => this.tick(), 1000);
@@ -143,7 +144,7 @@ export class HostGame {
     if (s.phase === 'ended') return false;
     const p = s.players[old]; delete s.players[old]; s.players[id] = p;
     for (const m of [this.spots, this.heads]) if (m[old]) { m[id] = m[old]; delete m[old]; }
-    p.gone = false; p.respawnAt = Date.now() + ZOMBIE.respawn;
+    p.gone = false; p.respawnAt = this.rules.oneLife ? 0 : Date.now() + this.rules.respawn * 1000;
     this.seen[id] = Date.now();
     this.push();
     return true;
@@ -257,7 +258,7 @@ export class HostGame {
         const now = Date.now(), prev = this.local(id);
         const dt = Math.min(2, (now - (this.mvAt[id] || now - 250)) / 1000);
         let { x, y } = m;
-        const d = Math.hypot(x - prev.x, y - prev.y), max = moveSpeed(this.arena) * 1.6 * dt + 0.3;
+        const d = Math.hypot(x - prev.x, y - prev.y), max = moveSpeed(this.arena) * (this.rules.walk / 100) * 1.6 * dt + 0.3;
         if (d > max) { x = prev.x + ((x - prev.x) / d) * max; y = prev.y + ((y - prev.y) / d) * max; }
         const q = walkable(this.arena, x, y) ? { x, y } : nearestWalkable(this.arena, x, y);
         this.spots[id] = { x: q.x, y: q.y }; this.mvAt[id] = now;
@@ -274,6 +275,7 @@ export class HostGame {
     if (this.s.phase !== 'lobby') return;
     if (st.mode !== undefined && !MODES[st.mode]) delete st.mode;
     if (st.diff !== undefined && !DIFFICULTY[st.diff]) delete st.diff;
+    if (st.rules !== undefined) st.rules = cleanRules(st.rules);
     Object.assign(this.s.settings, st);
     this.push();
   }
@@ -298,7 +300,7 @@ export class HostGame {
     const ids = Object.keys(s.players);
     if (s.phase !== 'lobby' || this.startProblem(center)) return false;
     for (const id of ids) {
-      Object.assign(s.players[id], { hp: s.settings.hp, shield: RULES.shieldMax, alive: true, kills: 0, dmg: 0, heals: RULES.healsStart, place: 0, caps: 0, hillTime: 0, respawnAt: 0, radar: RULES.radarStart, radarUntil: 0, ...freshCoop() });
+      Object.assign(s.players[id], { ...this.freshLife(), alive: true, kills: 0, dmg: 0, place: 0, caps: 0, hillTime: 0, respawnAt: 0, radar: RULES.radarStart, radarUntil: 0, ...freshCoop() });
     }
     const now = Date.now();
     const team = isTeamMode(s);
@@ -312,9 +314,9 @@ export class HostGame {
     // Lieu analysé : on garde l'ancre GPS du scan (lieu ouvert) pour que la carte tombe au bon endroit.
     if (coop && this.arena?.anchor && this.arena.kind === 'outdoor') s.anchor = { ...this.arena.anchor };
     if (!this.arena) for (const p of Object.values(s.players)) p.remote = false; // à distance : seulement avec une carte
-    s.zombies = []; s.items = []; s.wave = 0; s.zkills = 0; s.result = null;
+    s.zombies = []; s.items = []; s.wave = coop ? this.rules.first - 1 : 0; s.zkills = 0; s.result = null;
     if (isBuiltin(this.arena)) { this.spots = {}; for (const p of Object.values(s.players)) p.remote = true; } // carte intégrée : tout le monde part de l'entrée, au joystick
-    this.waveLeft = 0; this.bossDue = false; this.nextSpawn = 0; this.nextWave = s.t0 + 3000; this.nextGround = s.t0 + ITEMS.groundEvery;
+    this.waveLeft = 0; this.bossDue = false; this.nextSpawn = 0; this.nextWave = s.t0 + 3000; this.nextGround = s.t0 + this.rules.item * 1000;
     if (team) {
       // Équipe vide : on rééquilibre.
       const byTeam = [ids.filter((id) => !s.players[id].team), ids.filter((id) => s.players[id].team)];
@@ -402,7 +404,7 @@ export class HostGame {
     const team = isTeamMode(s);
     if (isCoop(s)) {
       p.secretFail = true;
-      p.respawnAt = p.gone ? 0 : Date.now() + ZOMBIE.respawn;
+      p.respawnAt = p.gone || this.rules.oneLife ? 0 : Date.now() + this.rules.respawn * 1000;
       this.ev({ e: 'kill', victim: id, killer: null, cause, head: false });
       // Défaite quand plus personne n'est debout.
       const standing = Object.values(s.players).filter((q) => q.alive && !q.gone).length;
@@ -477,7 +479,7 @@ export class HostGame {
     this.nextSupply = now + RULES.supplyEvery;
     for (const p of Object.values(s.players)) {
       if (!p.alive) continue;
-      p.heals = Math.min(RULES.healsMax, p.heals + 1);
+      p.heals = Math.max(p.heals, Math.min(RULES.healsMax, p.heals + 1));
       p.radar = Math.min(RULES.radarMax, (p.radar || 0) + 1);
     }
     this.ev({ e: 'supply' });
@@ -585,6 +587,16 @@ export class HostGame {
   // ---------- Mode zombies (coopération) ----------
   diff() { return DIFFICULTY[this.s.settings.diff] || DIFFICULTY.normal; }
 
+  // Règles choisies par l'hôte (écran Réglages), valeurs d'origine sinon. Contre les zombies seulement.
+  get rules() {
+    const r = isCoop(this.s) ? this.s.settings.rules : null;
+    if (!r) return RULE_DEFAULTS;
+    if (this.rulesOf !== r) { this.rulesOf = r; this.rulesFull = fullRules(r); }
+    return this.rulesFull;
+  }
+  zspeed() { return this.diff().speed * this.rules.zspeed / 100; }
+  freshLife() { const R = this.rules; return { hp: this.s.settings.hp, shield: R.shield, heals: R.heals }; }
+
   // Foule Recast prête (ou null pour revenir au calcul A*).
   setCrowd(c) { if (this.crowd !== c) this.crowd?.destroy(); this.crowd = c; this.nav.clear(); }
 
@@ -644,11 +656,14 @@ export class HostGame {
     const s = this.s, a = s.players[from];
     if (s.phase !== 'playing' || !isCoop(s) || !a?.alive || !WEAPONS[m.weapon]) return;
     const z = s.zombies.find((q) => q.id === m.zid);
-    if (!z || z.dead) return;
-    const amount = Math.max(1, Math.min(RULES.maxDmgPerHit, Math.round(+m.dmg) || 0));
+    const R = this.rules;
+    if (!z || z.dead || (R.headOnly && !m.head && !ZOMBIE.kinds[z.kind].fly)) return;
+    const most = RULES.maxDmgPerHit * (R.dmg / 100) * Math.max(1, R.head / 200);
+    const amount = Math.max(1, Math.min(most, Math.round(+m.dmg) || 0));
     const dealt = Math.min(z.hp, amount);
     z.hp -= dealt; a.dmg += dealt;
-    if (z.hp <= 0) this.killZombie(z, from, !!m.head);
+    if (z.fireAt) { z.fireAt = 0; z.next = Date.now() + 1500; this.ev({ e: 'dstop', zid: z.id }); } // touché : le drone perd sa cible
+    if (z.hp <= 0) this.killZombie(z, from, !!m.head && !ZOMBIE.kinds[z.kind].fly);
     else this.ev({ e: 'zhurt', zid: z.id, by: from, amount: dealt, head: !!m.head });
     this.push();
   }
@@ -663,7 +678,7 @@ export class HostGame {
       this.addXp(by, k.xp + (head ? ZOMBIE.headXp : 0), head ? 'head' : 'kill');
       this.progress(by, head ? 'head' : 'kill');
     }
-    if (z.kind === 'boss' || Math.random() < ITEMS.dropChance) this.spawnItem(z.x, z.y);
+    if (z.kind === 'boss' || Math.random() < this.rules.drop / 100) this.spawnItem(z.x, z.y);
   }
 
   spawnItem(x, y, kind) {
@@ -672,7 +687,7 @@ export class HostGame {
     const kinds = Object.keys(ITEMS.kinds);
     kind ||= kinds[Math.floor(Math.random() * kinds.length)];
     if (this.arena && !walkable(this.arena, x, y)) ({ x, y } = nearestWalkable(this.arena, x, y));
-    s.items.push({ id: ++this.zid, kind, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, until: Date.now() + ITEMS.life });
+    s.items.push({ id: ++this.zid, kind, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, until: Date.now() + this.rules.itemLife * 1000 });
   }
 
   // Ramassage. aimed : le joueur a visé l'objet (distance plus large).
@@ -705,15 +720,53 @@ export class HostGame {
     // Sur la carte du lieu : dans la zone, loin des joueurs, caché derrière un obstacle si possible.
     const at = this.arena ? spawnPoint(this.arena, alive.map((id) => this.local(id)), Math.random, arc ? { ...near, h, arc } : null, isBuiltin(this.arena) ? BUILTIN.spawnMax : undefined) : { x: near.x + Math.sin(ang) * r, y: near.y + Math.cos(ang) * r };
     const w = s.wave;
-    const roll = Math.random();
-    const kind = this.bossDue ? 'boss' : w >= 5 && roll < 0.15 ? 'brute' : w >= 3 && roll < 0.4 ? 'runner' : 'walker';
+    const R = this.rules, roll = Math.random();
+    const brute = 0.15 * R.brute / 100, run = (w >= 5 ? 0.25 : 0.4) * R.run / 100;
+    const flying = s.zombies.filter((z) => z.kind === 'drone' && !z.dead).length;
+    const drone = w >= ZOMBIE.droneWave && flying < ZOMBIE.droneMax && Math.random() < ZOMBIE.droneShare * R.drone / 100;
+    const kind = this.bossDue ? 'boss' : drone ? 'drone' : w >= 5 && roll < brute ? 'brute' : w >= 3 && roll < brute + run ? 'runner' : 'walker';
     this.bossDue = false;
     const def = ZOMBIE.kinds[kind];
-    const hp = Math.round((def.hp + ZOMBIE.hpPerWave * Math.max(0, w - 1)) * this.diff().hp);
+    const hp = Math.round((def.hp + ZOMBIE.hpPerWave * Math.max(0, w - 1)) * this.diff().hp * (R.zhp / 100) * (kind === 'boss' ? R.bossHp / 100 : 1));
     s.zombies.push({
       id: ++this.zid, kind, x: at.x, y: at.y,
       vx: 0, vy: 0, hp, max: hp, state: 'walk', target: null, lastAtk: 0, dead: false, deadAt: 0, born: now,
     });
+  }
+
+  // Prochain point du chemin A* vers p, ou p lui-même en ligne droite.
+  // Chemin gardé côté hôte (pas envoyé sur le réseau), recalculé chaque seconde.
+  nextStep(z, p, now) {
+    let nav = this.nav.get(z.id);
+    if (!nav || now - nav.at > 1000 || nav.target !== p.id) { nav = { path: findPath(this.arena, z, p), at: now, target: p.id }; this.nav.set(z.id, nav); }
+    while (nav.path.length > 1 && Math.hypot(nav.path[0].x - z.x, nav.path[0].y - z.y) < 0.15) nav.path.shift();
+    return nav.path.length > 1 ? nav.path[0] : p;
+  }
+
+  // Drone : s'approche en suivant les rues, puis tourne autour de sa cible à distance et tire.
+  fly(z, def, best, bd, now, dt) {
+    const sp = def.speed * this.zspeed(), a = this.arena, sees = !a || wallBetween(a, z, best) === null;
+    let gx, gy, v = sp;
+    if (sees && bd <= def.range) {
+      z.state = 'attack'; z.next ||= now + 900;
+      const ux = (z.x - best.x) / (bd || 1), uy = (z.y - best.y) / (bd || 1), side = z.turn || (z.turn = z.id % 2 ? 1 : -1);
+      const pull = Math.max(-1, Math.min(1, (def.keep - bd) / 2)), n = Math.hypot(pull, 0.6);
+      gx = (ux * pull - uy * side * 0.6) / n; gy = (uy * pull + ux * side * 0.6) / n; v = sp * (z.fireAt ? 0.15 : 0.5); // presque immobile en visant
+      if (!z.fireAt && now >= z.next) { z.fireAt = now + def.charge; this.ev({ e: 'dcharge', zid: z.id, victim: best.id }); }
+      else if (z.fireAt && now >= z.fireAt) {
+        z.fireAt = 0; z.next = now + def.every;
+        this.ev({ e: 'dshot', zid: z.id, victim: best.id });
+        if (this.rules.zdmg > 0) this.damage(best.id, Math.max(1, Math.round(def.dmg * this.diff().dmg * (this.squad().dmg ?? 1) * this.rules.zdmg / 100)), null, 'zombie', false);
+      }
+    } else {
+      if (z.fireAt) { z.fireAt = 0; z.next = now + 700; this.ev({ e: 'dstop', zid: z.id }); }
+      z.state = 'walk';
+      const g = a ? this.nextStep(z, best, now) : best, d = Math.hypot(g.x - z.x, g.y - z.y) || 1e-6;
+      gx = (g.x - z.x) / d; gy = (g.y - z.y) / d; v = Math.min(sp, d / dt);
+    }
+    const nx = z.x + gx * v * dt, ny = z.y + gy * v * dt;
+    if (!a || walkable(a, nx, ny)) { z.x = nx; z.y = ny; z.vx = gx * v; z.vy = gy * v; }
+    else { z.vx = 0; z.vy = 0; z.turn = -(z.turn || 1); }
   }
 
   // Simulation des zombies (4 fois par seconde).
@@ -726,20 +779,20 @@ export class HostGame {
     if (this.waveLeft <= 0 && !living.length && now >= this.nextWave) {
       s.wave++;
       const { firstWave, perWave } = this.squad();
-      this.waveLeft = Math.max(1, Math.round((firstWave + perWave * (s.wave - 1)) * this.diff().count));
+      this.waveLeft = Math.max(1, Math.round((firstWave + perWave * (s.wave - 1)) * this.diff().count * this.rules.zcount / 100));
       this.nextSpawn = now;
-      this.bossDue = s.wave % ZOMBIE.bossEvery === 0;
+      this.bossDue = this.rules.boss > 0 && s.wave % this.rules.boss === 0;
       if (this.bossDue) this.waveLeft++;
       this.ev({ e: 'wave', n: s.wave, count: this.waveLeft, boss: this.bossDue });
-      if (s.wave === STORY.secretWave) {
+      if (s.wave === STORY.secretWave && this.rules.first === 1) {
         for (const [pid, p] of Object.entries(s.players)) {
           if (p.alive && !p.gone && !p.secretFail && !p.secret) { p.secret = true; this.ev({ e: 'secret', id: pid, n: 1 }); }
         }
       }
     }
-    const cap = this.arena ? maxAliveFor(this.arena, ZOMBIE.maxAlive) : ZOMBIE.maxAlive;
+    const cap = this.arena ? maxAliveFor(this.arena, this.rules.max) : this.rules.max;
     if (this.waveLeft > 0 && now >= this.nextSpawn && living.length < cap) {
-      this.spawnZombie(now); this.waveLeft--; this.nextSpawn = now + ZOMBIE.spawnGap;
+      this.spawnZombie(now); this.waveLeft--; this.nextSpawn = now + this.rules.gap * 1000;
       if (this.waveLeft <= 0) this.nextWave = Infinity;
     }
     // Déplacement et attaques
@@ -751,21 +804,16 @@ export class HostGame {
       for (const p of players) { const d = Math.hypot(p.x - z.x, p.y - z.y); if (d < bd) { bd = d; best = p; } }
       if (!best) { z.vx = 0; z.vy = 0; z.state = 'idle'; z.target = null; continue; }
       z.target = best.id;
+      if (def.fly) { this.fly(z, def, best, bd, now, dt); if (s.phase !== 'playing') return; continue; }
       // Pas de coup à travers un mur.
       const walled = this.arena && bd <= ZOMBIE.attackRange && wallBetween(this.arena, z, best) !== null;
       if (bd > ZOMBIE.attackRange || walled) {
-        const sp = def.speed * this.diff().speed;
+        const sp = def.speed * this.zspeed();
         if (this.crowd) { z.state = 'walk'; this.crowd.want(z, best, sp); continue; }
         // Vers le joueur, ou vers le prochain point du chemin qui contourne les obstacles.
         let goal = best, gd = bd;
         if (this.arena) {
-          // Chemin gardé côté hôte (pas envoyé sur le réseau), recalculé chaque seconde.
-          let nav = this.nav.get(z.id);
-          if (!nav || now - nav.at > 1000 || nav.target !== best.id) {
-            nav = { path: findPath(this.arena, z, best), at: now, target: best.id }; this.nav.set(z.id, nav);
-          }
-          while (nav.path.length > 1 && Math.hypot(nav.path[0].x - z.x, nav.path[0].y - z.y) < 0.15) nav.path.shift();
-          if (nav.path.length > 1) { goal = nav.path[0]; gd = Math.hypot(goal.x - z.x, goal.y - z.y) || 1e-6; }
+          goal = this.nextStep(z, best, now); if (goal !== best) gd = Math.hypot(goal.x - z.x, goal.y - z.y) || 1e-6;
         }
         z.vx = ((goal.x - z.x) / gd) * sp; z.vy = ((goal.y - z.y) / gd) * sp;
         const step = goal === best ? Math.max(0, Math.min(sp * dt, bd - ZOMBIE.attackRange * 0.8)) : Math.min(sp * dt, gd);
@@ -776,11 +824,12 @@ export class HostGame {
         if (z.state !== 'attack') z.lastAtk = Math.max(z.lastAtk, now - ZOMBIE.attackEvery + ZOMBIE.windup);
         z.vx = 0; z.vy = 0; z.state = 'attack';
         // En foule, le premier rang avance encore un peu en frappant : il laisse la place aux suivants.
-        if (this.crowd && bd > ZOMBIE.attackRange * 0.6 && !walled) this.crowd.want(z, best, def.speed * this.diff().speed); else this.crowd?.hold(z);
+        if (this.crowd && bd > ZOMBIE.attackRange * 0.6 && !walled) this.crowd.want(z, best, def.speed * this.zspeed()); else this.crowd?.hold(z);
         if (now - z.lastAtk >= ZOMBIE.attackEvery) {
           z.lastAtk = now;
           this.ev({ e: 'zattack', zid: z.id, victim: best.id });
-          this.damage(best.id, Math.max(1, Math.round(def.dmg * this.diff().dmg * (this.squad().dmg ?? 1))), null, 'zombie', false);
+          const hurt = Math.round(def.dmg * this.diff().dmg * (this.squad().dmg ?? 1) * this.rules.zdmg / 100);
+          if (this.rules.zdmg > 0) this.damage(best.id, Math.max(1, hurt), null, 'zombie', false);
           if (s.phase !== 'playing') return;
         }
       }
@@ -791,7 +840,7 @@ export class HostGame {
     if (this.nav.size > s.zombies.length) { const ids = new Set(s.zombies.map((z) => z.id)); for (const k of this.nav.keys()) if (!ids.has(k)) this.nav.delete(k); }
     s.items = s.items.filter((it) => it.until > now);
     if (s.wave > 0 && !s.zombies.some((z) => !z.dead) && this.waveLeft <= 0 && this.nextWave === Infinity) {
-      this.nextWave = now + ZOMBIE.wavePause;
+      this.nextWave = now + this.rules.pause * 1000;
       this.ev({ e: 'waveclear', n: s.wave, next: this.nextWave });
     }
     // Ramassage automatique en marchant
@@ -808,10 +857,11 @@ export class HostGame {
     const s = this.s;
     for (const [id, p] of Object.entries(s.players)) {
       if (!p.alive && !p.gone && p.respawnAt && now >= p.respawnAt) {
-        Object.assign(p, { alive: true, hp: s.settings.hp, shield: RULES.shieldMax, heals: Math.max(p.heals, RULES.healsStart), respawnAt: 0 });
+        const life = this.freshLife(); Object.assign(p, { ...life, alive: true, heals: Math.max(p.heals, life.heals), respawnAt: 0 });
         this.ev({ e: 'respawn', id });
       }
       if (!p.alive) continue;
+      if (this.rules.regen) p.hp = Math.min(s.settings.hp, p.hp + this.rules.regen);
       // Base : soin progressif et munitions.
       const b = this.baseLocal(p);
       const me = this.local(id);
@@ -828,7 +878,7 @@ export class HostGame {
     this.supply(now);
     // Objet posé au sol, à aller chercher.
     if (now >= this.nextGround) {
-      this.nextGround = now + ITEMS.groundEvery;
+      this.nextGround = now + this.rules.item * 1000;
       const alive = Object.keys(s.players).filter((id) => s.players[id].alive);
       if (alive.length) {
         const c = this.local(alive[Math.floor(Math.random() * alive.length)]);

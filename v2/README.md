@@ -162,6 +162,8 @@ js/vision.js          Détection des corps et test de visée
 js/color.js           Reconnaissance des joueurs (tenue + GPS)
 js/compass.js         Boussole : direction visée par la caméra
 js/radar.js           Minimap et repères radar
+js/drone3d.js         Drone ennemi, construit en code
+js/fx3d.js            Explosions, fumée et poussière
 js/weapon3d.js        Arme en 3D à la première personne
 js/host.js            Règles de la partie (tourne chez l'hôte)
 js/net.js             Connexions pair-à-pair
@@ -271,6 +273,11 @@ Choisis **Zombies · coopération** dans le salon (l'hôte peut lancer seul), ou
 - **Son 3D (v1.8).** Les zombies s'entendent devant, derrière, à gauche ou à droite (HRTF, à écouter au casque).
 - **Score et classement (v1.8).** 10 points par XP, 100 par vague. Le classement est gardé dans chaque téléphone ; « Défier un ami » envoie un lien avec le pseudo, le score et la vague. Il n'y a pas de serveur : un score reçu par lien n'est pas vérifié.
 - **Installation et hors ligne (v1.8).** `sw.js` prend toujours la version en ligne et ne sert le cache que sans connexion.
+- **Réglages (v2.4).** 200 réglages en neuf pages (commandes, visée, affichage, graphismes, son, accessibilité, caméra AR, jeu, règles zombies), avec recherche, cinq profils tout prêts, retour à l'origine et code à copier vers un ami. L'écran est le même à l'accueil et en pleine partie. Tout est déclaré dans `js/settings.js` : ajouter un réglage = une ligne, sa lecture `opt.<id>` là où il agit, ses traductions dans `js/settings-lang.js`. `tests/settings.test.mjs` refuse un réglage qui ne sert à rien ou qui n'est pas traduit.
+- **Drone ennemi (v2.5, `js/drone3d.js`).** Dès la vague 3, trois au plus en vol. Il contourne les murs, garde ses distances et annonce son tir par un rayon rouge : le toucher ou se cacher l'annule. Part réglable de 0 à 300 %.
+- **Image à la carte (v2.5).** Niveaux Bas, Moyen, Haut et Ultra (page Graphismes), et chaque effet a son réglage : ombres réelles, relief, pierres mouillées, contour des zombies, explosions et poussière (`js/fx3d.js`).
+- **Arme (v2.5).** Viseur à point rouge et munitions affichées sur l'arme, réglables.
+- **Règles zombies (v2.4).** L'hôte peut changer 28 règles (vie et vitesse des zombies, munitions, vague de départ, une seule vie…). Elles sont vérifiées par l'hôte et envoyées aux invités ; ces parties ne comptent pas dans le classement.
 - **Qualité (v1.8).** Réglages : automatique (baisse si le jeu reste sous 26 images par seconde), haute ou basse, et compteur FPS.
 - **Langues (v1.8).** Français, darija, arabe : textes dans `js/lang.js`. Les écrans d'analyse du lieu, « Test dehors » et les messages propres au battle royale restent en français.
 - **Cartes enregistrées (v1.7).** « Utiliser cette carte » garde le lieu dans le téléphone comme **base de jeu**, avec un nom (12 cartes au plus, `localStorage`, quelques Ko chacune). Au prochain « Analyser le lieu ou choisir une carte », la liste **Mes cartes** permet de rejouer sans rescanner. ⇪ envoie la carte en fichier `.lensfire.json` (feuille de partage du téléphone) ; « Importer une carte » la relit (format versionné, valeurs vérifiées). Aucun serveur.

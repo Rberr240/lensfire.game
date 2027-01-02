@@ -1,5 +1,7 @@
 // Textes de l'interface : français → [darija, arabe]. Un « {} » reprend la valeur du texte d'origine.
 // Les phrases composées avec « · » sont traduites morceau par morceau (voir js/i18n.js).
+import { SETTINGS_LANG } from './settings-lang.js';
+
 export const DICT = {
   // Accueil
   'JOUR': ['نهار', 'اليوم'], 'ZÉRO': ['الصفر', 'صفر'],
@@ -129,3 +131,5 @@ export const DICT = {
   'Munitions, trousses de soin, boucliers et cristaux d\'XP tombent des zombies ou apparaissent au sol : marche dessus, ou vise-les à moins de 12 m et touche « Ramasser ». Une mission (par exemple « Tue 10 zombies ») s\'affiche en haut et rapporte un bonus d\'XP.': ['القرطاس، الدوا، الدروع وكريسطال XP كيطيحو من الزومبي ولا كيبانو فالأرض: دوز فوقهم، ولا نيشن عليهم من قل من 12 م وورك على «هز». المهمة كتبان الفوق وكتعطيك XP زايد.', 'تسقط الذخيرة وحقائب الإسعاف والدروع وبلورات الخبرة من الزومبي أو تظهر على الأرض: مرّ فوقها أو صوّب عليها من أقل من 12 م واضغط «التقاط». تظهر مهمة في الأعلى وتمنحك خبرة إضافية.'],
   'Jouez dans un endroit sûr et bien éclairé, loin des routes. Prévenez les gens autour de vous.': ['لعبو فبلاصة آمنة ومضوية، بعيدة على الطريق. وعلمو الناس اللي حداكم.', 'العبوا في مكان آمن ومضاء بعيدًا عن الطرق، وأخبروا من حولكم.'],
 };
+// Écran Réglages. Un texte déjà présent plus haut garde sa traduction.
+for (const [k, v] of Object.entries(SETTINGS_LANG)) DICT[k] ??= v;
