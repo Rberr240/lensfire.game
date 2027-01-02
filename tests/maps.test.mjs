@@ -15,6 +15,9 @@ const solo = () => {
   return { g, ev };
 };
 
+// Tirage reproductible : un test ne doit pas échouer une fois sur mille par malchance.
+let sd = 7;
+const rng = () => ((sd = (sd * 16807) % 2147483647) - 1) / 2147483646;
 test('médina : le plan passe le réseau, toutes les rues sont reliées', () => {
   const a = decodeArena(encodeArena(mapArena('medina')));
   assert.equal(builtinMap(a)?.id, 'medina');
@@ -47,7 +50,7 @@ test('médina : aucune case libre enfermée, zombies ni collés au joueur ni à 
   while (q.length) { const k = q.pop(); for (const n of [k - 1, k + 1, k - a.w, k + a.w]) if (a.grid[n] && !seen.has(n)) { seen.add(n); q.push(n); } }
   assert.equal(seen.size, a.grid.reduce((n, v) => n + v, 0));
   for (const p of [MEDINA.spot, { x: 0, y: 4 }, { x: 26, y: 30 }]) for (let i = 0; i < 20; i++) {
-    const c = spawnPoint(a, [p], Math.random, null, BUILTIN.spawnMax), d = Math.hypot(c.x - p.x, c.y - p.y); assert.ok(d >= 6 && d < 24, `${d}`);
+    const c = spawnPoint(a, [p], rng, null, BUILTIN.spawnMax), d = Math.hypot(c.x - p.x, c.y - p.y); assert.ok(d >= 6 && d < 24, `${d}`);
   }
 });
 
@@ -86,7 +89,7 @@ for (const [id, places] of [['port', [[18, -23], [22, -13], [0, 26], [-30.5, 0],
   assert.equal(seen.size, a.grid.reduce((n, v) => n + v, 0));
   for (const [x, y] of places) assert.ok(walkable(a, x, y) && seen.has(cellIndex(a, x, y)), `libre en ${x}, ${y}`);
   for (const p of [M.spot, ...places.slice(0, 3).map(([x, y]) => ({ x, y }))]) for (let i = 0; i < 20; i++) {
-    const c = spawnPoint(a, [p], Math.random, null, BUILTIN.spawnMax), d = Math.hypot(c.x - p.x, c.y - p.y); assert.ok(d >= 6 && d < 24, `${d}`);
+    const c = spawnPoint(a, [p], rng, null, BUILTIN.spawnMax), d = Math.hypot(c.x - p.x, c.y - p.y); assert.ok(d >= 6 && d < 24, `${d}`);
   }
   assert.ok(M.lamps.length >= 3, 'le moteur éclaire les zombies avec les 3 lampes les plus proches');
   for (const [x, y] of M.lamps) assert.ok(!M.blocks.some(([a0, b0, a1, b1]) => x > a0 && x < a1 && y > b0 && y < b1), 'lampe hors des murs');
