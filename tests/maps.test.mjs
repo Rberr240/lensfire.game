@@ -79,7 +79,7 @@ test('un seul Colosse toutes les 5 vagues, en plus des autres, avec un objet gar
 });
 
 // Points de passage de chaque carte : intérieur du hangar, quai, cour des caravanes, palmeraie…
-for (const [id, places] of [['port', [[18, -23], [22, -13], [0, 26], [-30.5, 0], [10, 17]]], ['kasbah', [[18, -16], [0, 4], [-10, 22], [28.5, 15], [5, 25], [-28.5, 20]]]]) test(`${id} : toutes les cases sont reliées, apparitions à bonne distance, rien dans les murs`, () => {
+for (const [id, places] of [['port', [[18, -23], [22, -13], [0, 26], [-30.5, 0], [10, 17]]], ['kasbah', [[18, -16], [0, 4], [-10, 22], [28.5, 15], [5, 25], [-28.5, 20]]], ['atlas', [[-13, 12], [20, -21], [0, 4], [-15, -14], [28, 5], [10, 25], [-28, 10]]]]) test(`${id} : toutes les cases sont reliées, apparitions à bonne distance, rien dans les murs`, () => {
   const M = MAPS[id].plan, a = decodeArena(encodeArena(mapArena(id))), k0 = cellIndex(a, M.spot.x, M.spot.y), seen = new Set([k0]), q = [k0];
   assert.equal(builtinMap(a)?.id, id); assert.ok(BUILTIN.ids.includes(id));
   while (q.length) { const k = q.pop(); for (const n of [k - 1, k + 1, k - a.w, k + a.w]) if (a.grid[n] && !seen.has(n)) { seen.add(n); q.push(n); } }

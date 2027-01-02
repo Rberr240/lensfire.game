@@ -157,6 +157,7 @@ const SOUNDS = {
   heart() { tone(62, 40, 0.14, 0.7); tone(52, 34, 0.16, 0.55, 'sine', 0.19); },
   dog() { for (const d of [0, 0.32, 0.9]) { burst(0.12, 700, 0.05, 'bandpass', d, 0.9, 3); tone(420, 260, 0.11, 0.02, 'sawtooth', d); } },
   horn() { tone(98, 96, 2.4, 0.09, 'sawtooth'); tone(147, 145, 2.4, 0.04, 'triangle'); },
+  wolf() { for (const [d, k] of [[0, 1], [1.5, 0.84]]) { tone(310 * k, 560 * k, 0.5, 0.022, 'triangle', d); tone(560 * k, 540 * k, 0.9, 0.026, 'triangle', d + 0.45); tone(540 * k, 360 * k, 0.7, 0.018, 'triangle', d + 1.3); } },
   gust() { burst(1.6, 520, 0.1, 'bandpass', 0, 0.4, 0.8); burst(2.2, 380, 0.08, 'bandpass', 0.7, 0.4, 0.8); },
   secret() { noise(0.4, 2400, 0.15, 'bandpass'); [440, 554, 659, 880].forEach((f, i) => tone(f, f, 0.3, 0.2, 'sine', 0.3 + i * 0.16)); },
 };
@@ -171,7 +172,7 @@ const FAMILY = {
   volGuns: ['pistol', 'rifle', 'sniper', 'shotgun', 'empty', 'ricochet', 'reload', 'magout', 'magin', 'rack', 'slide', 'bolt', 'pump', 'shell', 'swap'],
   volZ: ['groan', 'zattack', 'zhit', 'zdie', 'wave', 'drone', 'dcharge', 'dshot', 'boom'],
   volMe: ['hurt', 'heal', 'dead', 'heart', 'hit', 'head', 'kill'],
-  volStep: ['step'], volStory: ['story', 'secret'], volAmb: ['dog', 'horn', 'gust'],
+  volStep: ['step'], volStory: ['story', 'secret'], volAmb: ['dog', 'horn', 'gust', 'wolf'],
 };
 const familyOf = Object.fromEntries(Object.entries(FAMILY).flatMap(([k, list]) => list.map((n) => [n, k])));
 const MUTED = { hit: 'hitSnd', zhit: 'hitSnd', head: 'headSnd', tick: 'beeps' };
@@ -202,6 +203,7 @@ const AMBIENT = {
   medina: { f: 420, gain: 0.05, wave: 0.11, far: ['dog', 'gust'] },
   port: { f: 300, gain: 0.09, wave: 0.16, far: ['horn', 'gust'] },
   kasbah: { f: 620, gain: 0.07, wave: 0.07, far: ['gust'] },
+  atlas: { f: 480, gain: 0.085, wave: 0.09, far: ['gust', 'wolf'] },
 };
 let amb = null, ambKind = null;
 export function setAmbience(kind) {

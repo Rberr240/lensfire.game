@@ -12,3 +12,5 @@ Textures de [Poly Haven](https://polyhaven.com), licence [CC0 1.0](https://creat
 | `medina/tiles.jpg` | clay_roof_tiles_02 | Amal Kumar |
 
 Le plan, les bâtiments, les portes, les fenêtres et l'éclairage sont créés dans le code (`js/maps.js`, `js/medina.js`).
+
+L'Atlas enneigé reprend `medina/wood.jpg` ; neige, pierre, cèdres, montagnes et enseignes sont dessinés par `js/atlas.js`. Le nom de l'hôtel est inventé.

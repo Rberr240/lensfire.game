@@ -1,11 +1,11 @@
 // Réglages du jeu. Tout ce qui touche à l'équilibrage se trouve ici.
 
-export const VERSION = '2.5.0';
+export const VERSION = '2.6.0';
 
 // Joueur à distance (il joue dans la carte de l'hôte avec un joystick) : vitesse de marche, m/s.
 export const REMOTE_SPEED = 1.6;
 // Cartes intégrées (js/maps.js) : on court plus vite, et on ramasse les objets de près.
-export const BUILTIN = { ids: ['medina', 'port', 'kasbah'], speed: 2.8, pickup: 1.6, spawnMax: 17 };
+export const BUILTIN = { ids: ['medina', 'port', 'kasbah', 'atlas'], speed: 2.8, pickup: 1.6, spawnMax: 17 };
 export const isBuiltin = (arena) => !!arena && BUILTIN.ids.includes(arena.source);
 export const moveSpeed = (arena) => (isBuiltin(arena) ? BUILTIN.speed : REMOTE_SPEED);
 

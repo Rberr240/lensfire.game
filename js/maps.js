@@ -11,6 +11,7 @@ const SIZE = {
   moto: [1.7, 0.55, 1], motov: [0.55, 1.7, 1],
   well: [2.3, 2.3, 0.95], tent: [4.4, 3.4, 2.2], date: [0.5, 0.5, 4.6], low: [4, 0.45, 0.95], lowv: [0.45, 4, 0.95], basin: [7, 3, 0.5], basket: [0.7, 0.7, 0.6], jeep: [1.9, 4.2, 1.85], rugs: [1.6, 0.7, 0.65], fire: [1.2, 1.2, 0.4],
   mast: [0.4, 0.4, 5], pallet: [1.2, 1.2, 1.15], drum: [0.6, 0.6, 0.9], reel: [1.1, 1.7, 1.7], jersey: [2, 0.55, 0.9], jerseyv: [0.55, 2, 0.9], fork: [1.3, 2.7, 2.1], tires: [1.1, 1.1, 0.8], bollard: [0.55, 0.55, 0.6], truck: [2.5, 8.6, 3], van: [2, 4.7, 2.1], vanv: [4.7, 2, 2.1], rubble: [1.6, 1.2, 0.5], barricade: [2.1, 0.5, 1.1], palm: [0.5, 0.5, 4.5],
+  cedar: [0.75, 0.75, 6], rock: [2.4, 1.8, 1.7], car: [1.9, 4.3, 1.5], carv: [4.3, 1.9, 1.5], bus: [2.6, 9, 3], logs: [2.4, 1, 1.05], logsv: [1, 2.4, 1.05], snowman: [0.9, 0.9, 1.7], pylon: [0.7, 0.7, 8], bench: [1.7, 0.6, 0.85], skis: [1.9, 0.5, 1.75], fence: [3, 0.2, 1.05], fencev: [0.2, 3, 1.05],
 };
 const place = (list) => list.map(([k, x, y]) => { const [w, d, h] = SIZE[k]; return { k: k.replace(/v$/, ''), x, y, w, d, h }; });
 const props = place([
@@ -143,10 +144,45 @@ export const KASBAH = {
   spot: { x: 0, y: -27.4 },
 };
 
+// L'Atlas enneigé, 60 × 60 m, au petit matin : arrivée au sud, chalets à l'ouest, cédraie au sud-est,
+// place du brasero au centre, hôtel à l'est, lac gelé et télésiège au nord.
+// Genres : s chalet de pierre, h hôtel, g gare du télésiège. Hauteur = bas du toit.
+const atlasBlocks = [
+  [-25.5, -25.5, -16.5, -19, 's', 3.5], [-12.6, -24.4, -6, -17.6, 's', 3.3], [-26, -14.4, -17.8, -8, 's', 3.7], [-13.4, -13, -6.6, -7, 's', 3.4], [-26.4, -3.6, -18.8, 2.6, 's', 3.4],
+  [9, 1.4, 25.4, 10.6, 'h', 6.6], [20.6, -9.6, 27, -3.6, 's', 3.5],
+  [11.6, 17.4, 20, 23, 'g', 4.4], [-4, 21.6, 4.8, 27.2, 's', 3.8], [-27, 12.4, -21.4, 17.4, 's', 3], [23.8, 17.6, 27.4, 25.6, 's', 3.2],
+];
+const atlasProps = place([
+  // Arrivée : la navette bloquée par la neige.
+  ['bus', 4.4, -22.4], ['car', -2.6, -19.6], ['barricade', 0.6, -16.4], ['crate', 2, -25.6], ['barrel', -3.6, -25.2], ['fence', 9.6, -28], ['fence', -9.4, -27.4],
+  // Chalets.
+  ['logs', -14.6, -18.4], ['logsv', -16.9, -11], ['carv', -20.8, -16.7], ['snowman', -14.9, -5.4], ['barrel', -14.1, -10.2], ['crate', -5.9, -9], ['skis', -10, -6.5], ['logs', -22.6, 3.5], ['fencev', -16.4, -1], ['sack', -18.2, -0.6], ['cedar', -28.2, -17], ['cedar', -28, -6], ['cedar', -14.4, -27.2], ['cedar', -28, 6],
+  // Cédraie.
+  ['cedar', 10.6, -24.4], ['cedar', 14.4, -27], ['cedar', 18.2, -23.6], ['cedar', 23, -26.6], ['cedar', 27.4, -22.6], ['cedar', 13.4, -20], ['cedar', 21.6, -18.8], ['cedar', 26.6, -15.6], ['cedar', 10.2, -14.6], ['cedar', 16.8, -15.2], ['cedar', 12.4, -9.6], ['cedar', 17.4, -10.4], ['cedar', 23.6, -12.8], ['cedar', 28.3, -10.4],
+  ['rock', 16.2, -19.4], ['rock', 24.6, -19.2], ['rock', 12.8, -12.8], ['rock', 8.8, -18.4], ['logs', 20.2, -14.4], ['logsv', 25.2, -24.4],
+  // Place du brasero.
+  ['fire', 0, -3], ['bench', 0, -5.4], ['bench', 0, -0.6], ['low', -5.4, 1.6], ['low', 5.2, -8.6], ['crate', 6.6, -1.8], ['crate', 7.4, -1.2], ['rock', -4.2, 6.6], ['cedar', 5.8, 5.6], ['cedar', -9.6, 0.4], ['snowman', 3.4, 1.8],
+  // Hôtel.
+  ['skis', 12, 0.6], ['car', 16.4, -3.2], ['bench', 20.4, 0.6], ['crate', 26.6, 1.8], ['barrel', 8.3, 9.4], ['logs', 14.2, 11.6], ['fence', 21.4, 13.4], ['cedar', 28, 12.8], ['cedar', 8.4, 13.6],
+  // Lac gelé et télésiège.
+  ['pylon', 7.4, 20.2], ['pylon', -7, 20.2], ['pylon', -21, 20.2], ['rock', -19.6, 9], ['rock', -6.4, 15.8], ['fence', -12.8, 5.4], ['cedar', -17, 23], ['cedar', -11.4, 25.4], ['cedar', -24.4, 24.8], ['cedar', -28, 21.6], ['cedar', 8.6, 27.4], ['cedar', 20.4, 27.6], ['cedar', -24, 7.2], ['logs', -18.4, 26.6], ['skis', 15.6, 16.9], ['bench', 9.8, 17.4], ['snowman', -3.4, 18.6], ['crate', 22.2, 19.4], ['barrel', 6, 24.6],
+]);
+export const ATLAS = {
+  w: 60, d: 60, wallH: 4.4, wall: 1.9, blocks: atlasBlocks, props: atlasProps, lamps: placeLamps(60, 60, atlasBlocks, 10),
+  lake: { x: -13.4, y: 12.4, r: 6.2 }, lift: { y: 20.2, h: 7.6, x0: -30, x1: 12 },
+  // Ombres : chalets avec leur toit en deux étages, houppiers des cèdres, navette et voitures.
+  casters: [
+    ...atlasBlocks.flatMap(([x0, y0, x1, y1, , h]) => { const ew = x1 - x0 >= y1 - y0, s = Math.min(x1 - x0, y1 - y0), q = s / 4; return [[x0 - 0.4, y0 - 0.4, x1 + 0.4, y1 + 0.4, 0, h + 0.2], ew ? [x0, y0 + q, x1, y1 - q, h, h + s * 0.24] : [x0 + q, y0, x1 - q, y1, h, h + s * 0.24]]; }),
+    ...atlasProps.flatMap(({ k, x, y, w, d, h }) => (k === 'cedar' ? [[x - 0.25, y - 0.25, x + 0.25, y + 0.25, 0, 2.6], [x - 1.5, y - 1.5, x + 1.5, y + 1.5, 2.6, 4.6], [x - 0.8, y - 0.8, x + 0.8, y + 0.8, 4.6, 7]] : ['bus', 'car', 'rock', 'logs'].includes(k) ? [[x - w / 2, y - d / 2, x + w / 2, y + d / 2, 0, h * 0.9]] : [])),
+  ],
+  spot: { x: 0, y: -27.4 },
+};
+
 export const MAPS = {
   medina: { id: 'medina', name: 'La médina', plan: MEDINA, load: () => import('./medina.js') },
   port: { id: 'port', name: 'Le port de Tanger', plan: PORT, load: () => import('./port.js') },
   kasbah: { id: 'kasbah', name: 'La kasbah du désert', plan: KASBAH, load: () => import('./kasbah.js') },
+  atlas: { id: 'atlas', name: 'L\'Atlas enneigé', plan: ATLAS, load: () => import('./atlas.js') },
 };
 
 export function mapArena(id) {

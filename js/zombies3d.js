@@ -86,7 +86,7 @@ export function createZombieView(canvas) {
   function setScenery(s) {
     if (scenery) arenaGroup.remove(scenery.group);
     scenery = s;
-    if (s) arenaGroup.add(s.group);
+    if (s) { arenaGroup.add(s.group); const { color, ...k } = s.snow ? FLAKE : MOTE; dust.material.color.set(color); Object.assign(dust.material, k).needsUpdate = true; }
     scene.background = s ? s.sky : null; scene.fog = s ? s.fog : dayFog;
     fogOf = 0; torchOf = -1; // brume et lampe torche : remises au réglage du joueur à la prochaine image
     // Lumière des zombies : nuit par défaut ; une carte de jour donne la sienne (light).
@@ -130,19 +130,20 @@ export function createZombieView(canvas) {
   }
 
   // Poussière et cendres qui flottent autour du joueur (cartes intégrées).
-  const DUST_N = 160, DUST_R = 9;
+  const DUST_N = 320, DUST_R = 9;
   const dustPos = new Float32Array(DUST_N * 3), dustSeed = Array.from({ length: DUST_N }, () => [Math.random() * DUST_R * 2, Math.random() * 3.4, Math.random() * DUST_R * 2, 0.5 + Math.random()]);
   const dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
   const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ map: eyeTex, color: 0xffd9a8, size: 0.035, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
   dust.frustumCulled = false; dust.visible = false; scene.add(dust);
+  const FLAKE = { color: 0xffffff, size: 0.05, opacity: 0.95, blending: THREE.NormalBlending }, MOTE = { color: 0xffd9a8, size: 0.035, opacity: 0.5, blending: THREE.AdditiveBlending };
   function driftDust(now, me) {
-    const n = low ? 0 : Math.round(DUST_N * opt.dust / 200);
+    const n = low ? 0 : Math.round(DUST_N * opt.dust / (scenery?.snow ? 200 : 400));
     dust.visible = !!scenery && n > 0; if (!dust.visible) return;
-    const t = now / 1000, w = DUST_R * 2, mod = (v) => ((v % w) + w) % w - DUST_R;
+    const t = now / 1000, w = DUST_R * 2, mod = (v) => ((v % w) + w) % w - DUST_R, snow = !!scenery.snow;
     for (let i = 0; i < n; i++) {
       const [x, y, z, s] = dustSeed[i];
       dustPos[i * 3] = mod(x + t * 0.22 * s - me.x + Math.sin(t * 0.5 + i) * 0.3);
-      dustPos[i * 3 + 1] = 0.2 + ((y + t * 0.05 * s) % 3.4) + Math.sin(t * 0.7 * s + i) * 0.12;
+      dustPos[i * 3 + 1] = snow ? 5 - ((y * 1.47 + t * 0.75 * s) % 5) : 0.2 + ((y + t * 0.05 * s) % 3.4) + Math.sin(t * 0.7 * s + i) * 0.12;
       dustPos[i * 3 + 2] = mod(z + t * 0.1 * s + me.y);
     }
     dustGeo.setDrawRange(0, n); dustGeo.attributes.position.needsUpdate = true;

@@ -838,7 +838,7 @@ body:not(.coop) #btn-ctl { display: none; }
 .play-cols .ctl-seg button { min-height: 46px; font-size: .95rem; }
 .map-card.on, .place.on { border-color: var(--toxic); box-shadow: 0 0 0 2px var(--toxic) inset, 0 0 18px color-mix(in srgb, var(--toxic) 18%, transparent); }
 .map-card.on::before { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; box-shadow: 0 0 0 2px var(--toxic) inset; }
-.map-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.map-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .map-row .map-card { height: 104px; }
 .map-row .map-card b { position: static; font-size: 1rem; }
 .map-row .map-card { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; padding: 8px 9px; }
@@ -1001,3 +1001,11 @@ body.is-lefty .joy { left: auto; }
 /* Munitions et point rouge portés par l'arme : le bas de l'écran et le centre se dégagent. */
 body.is-gunAmmo.in-game:not(.scoped) #ammo-box { visibility: hidden; }
 body.red-dot.aiming #crosshair { opacity: 0; }
+/* Quatre cartes : la fiche défile si l'écran est petit, et « Commencer » reste toujours visible. */
+#screen-play .shell { grid-template-rows: minmax(0, 1fr); }
+#btn-go { position: sticky; bottom: -12px; z-index: 2; flex: none; }
+@media (orientation: landscape) and (max-height: 460px) {
+  .map-row { gap: 6px; } .map-row .map-card { height: 50px; padding: 5px 9px; gap: 2px; } .map-row .map-card b { font-size: .92rem; } .map-row .map-card small { font-size: .66rem; line-height: 1; white-space: nowrap; }
+}
+@media (orientation: landscape) and (max-height: 460px) { .place-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .place { min-width: 0; min-height: 44px; } .place b { white-space: nowrap; } .place small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .play-foot { margin-block: -2px; } }
+@media (orientation: portrait) and (max-height: 760px) { .map-row .map-card { height: 74px; } .play-card { gap: 8px; } .play-cols .ctl-seg button { min-height: 42px; } }
